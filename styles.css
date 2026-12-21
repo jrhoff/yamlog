@@ -938,6 +938,32 @@ body.timer-active .app-shell {
   gap: 8px;
 }
 
+.collapse-btn {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.collapse-btn:hover {
+  color: var(--text);
+  border-color: #3b4c68;
+}
+
+.collapsed-summary {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .builder-ex-card {
   background: var(--surface-2);
   border: 1px solid var(--border);

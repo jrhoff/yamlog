@@ -459,6 +459,7 @@ function createEmptyExercise(defaults) {
     reps: 8,
     starting_weight: 45,
     assisted: false,
+    collapsed: false,
     rest_seconds: defaults?.rest_seconds ?? 120,
     progression: parseDeltaSpec(defaults?.progression ?? 5),
     failure_reset: parseDeltaSpec(defaults?.failure_reset ?? '10%')
@@ -484,6 +485,7 @@ function openBuilder(existingProgram = null) {
       },
       days: existingProgram.days.map((d) => ({
         name: d.name,
+        collapsed: false,
         exercises: d.exercises.map((ex) => ({
           id: ex.id,
           name: ex.name,
@@ -491,6 +493,7 @@ function openBuilder(existingProgram = null) {
           reps: ex.reps,
           starting_weight: ex.current_weight ?? ex.starting_weight,
           assisted: Boolean(ex.assisted),
+          collapsed: false,
           rest_seconds: ex.rest_seconds,
           progression: parseDeltaSpec(ex.progression ?? existingProgram.defaults?.progression),
           failure_reset: parseDeltaSpec(ex.failure_reset ?? existingProgram.defaults?.failure_reset)
@@ -517,6 +520,7 @@ function openBuilder(existingProgram = null) {
       days: [
         {
           name: 'Day 1',
+          collapsed: false,
           exercises: [createEmptyExercise(defaults)]
         }
       ]
@@ -537,20 +541,35 @@ function renderBuilder() {
 
   const daysHtml = d.days
     .map((day, dIdx) => {
-      const exHtml = day.exercises
-        .map(
-          (ex, eIdx) => `
+      const exHtml = day.collapsed
+        ? ''
+        : day.exercises
+            .map(
+              (ex, eIdx) => `
           <div class="builder-ex-card">
             <div class="builder-ex-head">
+              <button class="collapse-btn" type="button" data-b="toggle-ex" data-d="${dIdx}" data-e="${eIdx}"
+                      aria-label="${ex.collapsed ? 'Expand' : 'Collapse'} exercise" title="${ex.collapsed ? 'Expand' : 'Collapse'}">
+                ${ex.collapsed ? '▸' : '▾'}
+              </button>
               <input class="text-input" type="text" placeholder="Exercise name (e.g. Bench Press)"
                      value="${escapeHtml(ex.name)}"
                      data-b="ex-field" data-d="${dIdx}" data-e="${eIdx}" data-f="name" />
+              ${
+                ex.collapsed
+                  ? `<span class="collapsed-summary">${ex.sets}×${ex.reps} @ ${ex.starting_weight} lbs</span>`
+                  : ''
+              }
               ${
                 day.exercises.length > 1
                   ? `<button class="btn btn-danger-soft btn-xs" data-b="rm-ex" data-d="${dIdx}" data-e="${eIdx}" title="Remove exercise">✕</button>`
                   : ''
               }
             </div>
+            ${
+              ex.collapsed
+                ? ''
+                : `
             <div class="form-grid-3">
               <div class="field">
                 <label>Sets</label>
@@ -601,25 +620,40 @@ function renderBuilder() {
               <input type="checkbox" ${ex.assisted ? 'checked' : ''} data-b="ex-assisted" data-d="${dIdx}" data-e="${eIdx}" />
               Assisted exercise (less weight = harder)
             </label>
+            `
+            }
           </div>
         `
-        )
-        .join('');
+            )
+            .join('');
 
       return `
         <section class="builder-day-card">
           <div class="builder-day-head">
+            <button class="collapse-btn" type="button" data-b="toggle-day" data-d="${dIdx}"
+                    aria-label="${day.collapsed ? 'Expand' : 'Collapse'} day" title="${day.collapsed ? 'Expand' : 'Collapse'}">
+              ${day.collapsed ? '▸' : '▾'}
+            </button>
             <input class="text-input" type="text" placeholder="Day name (e.g. Upper A)"
                    value="${escapeHtml(day.name)}"
                    data-b="day-name" data-d="${dIdx}" />
             ${
+              day.collapsed
+                ? `<span class="collapsed-summary">${day.exercises.length} ${day.exercises.length === 1 ? 'exercise' : 'exercises'}</span>`
+                : ''
+            }
+            ${
               d.days.length > 1
-                ? `<button class="btn btn-danger-soft btn-xs" data-b="rm-day" data-d="${dIdx}">Remove Day</button>`
+                ? `<button class="btn btn-danger-soft btn-xs" data-b="rm-day" data-d="${dIdx}">Remove</button>`
                 : ''
             }
           </div>
           ${exHtml}
-          <button class="btn btn-secondary btn-sm" type="button" data-b="add-ex" data-d="${dIdx}">+ Add Exercise</button>
+          ${
+            day.collapsed
+              ? ''
+              : `<button class="btn btn-secondary btn-sm" type="button" data-b="add-ex" data-d="${dIdx}">+ Add Exercise</button>`
+          }
         </section>
       `;
     })
@@ -709,6 +743,22 @@ function renderBuilder() {
     builderDraft.deload.weight_percent = Math.max(20, Math.min(100, Number(e.target.value) || 60));
   });
 
+  mainEl.querySelectorAll('[data-b="toggle-day"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const day = builderDraft.days[Number(btn.dataset.d)];
+      day.collapsed = !day.collapsed;
+      renderBuilder();
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="toggle-ex"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ex = builderDraft.days[Number(btn.dataset.d)].exercises[Number(btn.dataset.e)];
+      ex.collapsed = !ex.collapsed;
+      renderBuilder();
+    });
+  });
+
   mainEl.querySelectorAll('[data-b="day-name"]').forEach((inp) => {
     inp.addEventListener('input', () => {
       builderDraft.days[Number(inp.dataset.d)].name = inp.value;
@@ -783,6 +833,7 @@ function renderBuilder() {
   document.getElementById('btn-builder-add-day').addEventListener('click', () => {
     builderDraft.days.push({
       name: `Day ${builderDraft.days.length + 1}`,
+      collapsed: false,
       exercises: [createEmptyExercise(builderDraft.defaults)]
     });
     renderBuilder();
