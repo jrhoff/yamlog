@@ -2,7 +2,7 @@
  * Local-first storage for multiple concurrent programs and workout history.
  */
 
-const STORAGE_KEY = 'yamlog_state_v1';
+const STORAGE_KEY = 'yamlog_state_v2';
 
 const DEFAULT_STATE = {
   programs: [],
@@ -36,7 +36,7 @@ export function exportStateJSON(state) {
     {
       exported_at: new Date().toISOString(),
       app: 'YamLog',
-      version: 1,
+      version: 2,
       ...state
     },
     null,

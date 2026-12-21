@@ -2,12 +2,17 @@ import { parseYAML, programToYAML } from './yaml.js';
 import {
   validateAndNormalizeProgram,
   buildSessionPlan,
-  computeNextTargets,
+  evaluateExerciseProgression,
   isDeloadWeek,
-  formatDeltaSpec,
-  parseDeltaSpec,
   exportTidyCSV
 } from './engine.js';
+import {
+  listProgressionModels,
+  getProgressionModel,
+  parseWeightIncrement,
+  weightIncrementToConfig,
+  parseDeloadPercent
+} from './progression.js';
 import { loadState, saveState, exportStateJSON, importStateJSON } from './storage.js';
 
 const SAMPLE_UPPER_LOWER = `name: "Upper / Lower Strength"
@@ -16,8 +21,7 @@ duration_weeks: 12
 rounding_lbs: 2.5
 
 defaults:
-  progression: "2.5%"
-  failure_reset: "10%"
+  progression_model: "linear"
   rest_seconds: 120
 
 deload:
@@ -32,45 +36,62 @@ days:
         sets: 4
         reps: 5
         starting_weight: 135
-        progression: 5
-        failure_reset: "10%"
         rest_seconds: 150
+        progression:
+          model: "linear"
+          weight_increment: 5
+          deload_threshold: 2
+          deload_percent: 0.1
       - name: "Barbell Row"
         sets: 4
-        reps: 6
+        reps: 8
         starting_weight: 115
-        progression: "2.5%"
         rest_seconds: 120
+        progression:
+          model: "double"
+          min_reps: 8
+          max_reps: 12
+          weight_increment: 5
       - name: "Overhead Press"
         sets: 3
         reps: 8
         starting_weight: 75
-        progression: 2.5
         rest_seconds: 120
+        progression:
+          model: "linear"
+          weight_increment: 2.5
+          deload_threshold: 2
+          deload_percent: 0.1
   - name: "Lower A"
     exercises:
       - name: "Back Squat"
         sets: 4
         reps: 5
         starting_weight: 185
-        progression: 5
-        failure_reset: "10%"
         rest_seconds: 180
+        progression:
+          model: "linear"
+          weight_increment: 5
+          deload_threshold: 2
+          deload_percent: 0.1
       - name: "Romanian Deadlift"
         sets: 3
         reps: 8
         starting_weight: 155
-        progression: "5%"
-        rest_seconds: 150`;
+        rest_seconds: 150
+        progression:
+          model: "linear"
+          weight_increment: "5%"
+          deload_threshold: 2
+          deload_percent: 0.1`;
 
-const SAMPLE_FULL_BODY = `name: "3-Day Full Body"
+const SAMPLE_FULL_BODY = `name: "3-Day Full Body (Double)"
 units: "lbs"
 duration_weeks: 8
 rounding_lbs: 5
 
 defaults:
-  progression: 5
-  failure_reset: 10
+  progression_model: "double"
   rest_seconds: 90
 
 deload:
@@ -83,20 +104,35 @@ days:
     exercises:
       - name: "Goblet Squat"
         sets: 3
-        reps: 10
+        reps: 8
         starting_weight: 50
         rest_seconds: 90
+        progression:
+          model: "double"
+          min_reps: 8
+          max_reps: 12
+          weight_increment: 5
       - name: "Dumbbell Incline Press"
         sets: 3
-        reps: 10
+        reps: 8
         starting_weight: 45
         rest_seconds: 90
-      - name: "Pull-Ups (Assisted / Weighted)"
+        progression:
+          model: "double"
+          min_reps: 8
+          max_reps: 12
+          weight_increment: 5
+      - name: "Assisted Pull-Up"
         sets: 3
-        reps: 8
-        starting_weight: 15
-        progression: 5
-        rest_seconds: 120`;
+        reps: 6
+        starting_weight: 40
+        assisted: true
+        rest_seconds: 120
+        progression:
+          model: "double"
+          min_reps: 6
+          max_reps: 10
+          weight_increment: 5`;
 
 let state = loadState();
 let currentTab = 'programs';
@@ -221,18 +257,40 @@ document.addEventListener('visibilitychange', () => {
 
 function hasAnyLoggedActivity(session) {
   if (!session) return false;
-  return session.exercises.some((ex) =>
-    ex.loggedSets.some(
+  return session.exercises.some((ex) => {
+    const isDouble = ex.progression?.model === 'double';
+    return ex.loggedSets.some(
       (st) =>
         st.status !== 'pending' ||
         st.actualWeight !== st.targetWeight ||
-        st.actualReps !== st.targetReps
-    )
+        (isDouble ? st.actualReps !== '' && st.actualReps !== null : st.actualReps !== st.targetReps)
+    );
+  });
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
+function findCompletedSessionForDay(programId, week, dayName, dayIndex) {
+  return (
+    state.sessions.find(
+      (s) =>
+        s.programId === programId &&
+        s.week === week &&
+        (s.dayIndex !== undefined ? s.dayIndex === dayIndex : s.dayName === dayName)
+    ) || null
   );
 }
 
 function persistActiveSessionIfStarted() {
-  if (!activeSession) return;
+  if (!activeSession || activeSession.viewMode === 'completed') return;
   if (hasAnyLoggedActivity(activeSession)) {
     state.inProgress[activeSession.programId] = activeSession;
     saveState(state);
@@ -406,14 +464,37 @@ function renderPrograms() {
       }
 
       const dayButtons = prog.days
-        .map(
-          (d, idx) => `
-          <button class="day-pill ${idx === prog.next_day_index ? 'is-next' : ''}"
-                  data-action="start-day" data-prog="${prog.id}" data-day="${idx}">
-            ${escapeHtml(d.name)}${idx === prog.next_day_index ? ' • Next' : ''}
-          </button>`
-        )
+        .map((d, idx) => {
+          const doneSess = findCompletedSessionForDay(prog.id, prog.current_week, d.name, idx);
+          const isInProg = Boolean(
+            inProg && inProg.dayIndex === idx && inProg.week === prog.current_week
+          );
+          const isNext = idx === prog.next_day_index;
+          const classes = ['day-pill'];
+          if (isInProg) classes.push('is-inprog');
+          else if (doneSess) classes.push('is-done');
+          else if (isNext) classes.push('is-next');
+          const prefix = isInProg ? '● ' : doneSess ? '✓ ' : '';
+          const suffix = isInProg ? ' • In Progress' : !doneSess && isNext ? ' • Next' : '';
+          const title = doneSess
+            ? `Completed ${formatDateTime(doneSess.completedAt)}${doneSess.modifiedAt ? ` • Modified ${formatDateTime(doneSess.modifiedAt)}` : ''}`
+            : '';
+          return `
+          <button class="${classes.join(' ')}"
+                  data-action="start-day" data-prog="${prog.id}" data-day="${idx}"
+                  ${title ? `title="${escapeHtml(title)}"` : ''}>
+            ${prefix}${escapeHtml(d.name)}${suffix}
+          </button>`;
+        })
         .join('');
+
+      const lastSession = state.sessions.find((s) => s.programId === prog.id) || null;
+      const lastSessionHtml = lastSession
+        ? `<div class="program-last-session">
+             Last: <strong>${escapeHtml(lastSession.dayName)}</strong> (Wk ${lastSession.week}) •
+             Completed ${formatDateTime(lastSession.completedAt)}${lastSession.modifiedAt ? ` • Modified ${formatDateTime(lastSession.modifiedAt)}` : ''}
+           </div>`
+        : '';
 
       return `
         <section class="card">
@@ -422,10 +503,11 @@ function renderPrograms() {
               <h2 class="program-title">${escapeHtml(prog.name)}</h2>
               <div class="program-meta">
                 <span class="badge">Week ${prog.current_week} / ${prog.duration_weeks}</span>
+                <span class="badge">${escapeHtml(getProgressionModel(prog.defaults?.progression_model).shortLabel)}</span>
                 <span class="badge">Round: ${prog.rounding_lbs} lbs</span>
                 <span class="badge">Deload: q${prog.deload.every_weeks}w @ ${prog.deload.weight_percent}%</span>
                 ${deload ? '<span class="badge badge-deload">⚡ DELOAD WEEK</span>' : ''}
-                ${inProg ? `<span class="badge badge-pass">▶ In Progress: ${escapeHtml(inProg.dayName)} (${inProgLogged}/${inProgTotal})</span>` : ''}
+                ${inProg ? `<span class="badge badge-deload">● In Progress: ${escapeHtml(inProg.dayName)} (${inProgLogged}/${inProgTotal})</span>` : ''}
               </div>
             </div>
             <div style="display:flex; gap:4px; align-items:center;">
@@ -436,6 +518,7 @@ function renderPrograms() {
           </div>
 
           <div class="day-pills">${dayButtons}</div>
+          ${lastSessionHtml}
 
           <div class="program-footer">
             <div style="display:flex; gap:6px; align-items:center;">
@@ -482,9 +565,22 @@ function renderPrograms() {
       const prog = state.programs.find((p) => p.id === btn.dataset.prog);
       if (!prog) return;
       const dayIdx = Number(btn.dataset.day);
+      const dayName = prog.days[dayIdx]?.name;
       const saved = state.inProgress?.[prog.id];
+      const doneSess = findCompletedSessionForDay(prog.id, prog.current_week, dayName, dayIdx);
+
       if (saved && saved.dayIndex === dayIdx && saved.week === prog.current_week) {
         activeSession = saved;
+      } else if (doneSess) {
+        activeSession = {
+          ...structuredClone(doneSess),
+          dayIndex: doneSess.dayIndex ?? dayIdx,
+          durationWeeks: prog.duration_weeks,
+          roundingLbs: prog.rounding_lbs,
+          deloadPercent: prog.deload?.weight_percent ?? 60,
+          viewMode: 'completed',
+          isEditingCompleted: false
+        };
       } else {
         activeSession = buildSessionPlan(prog, dayIdx);
       }
@@ -551,21 +647,26 @@ function createEmptyExercise(defaults) {
     assisted: false,
     collapsed: false,
     rest_seconds: defaults?.rest_seconds ?? 120,
-    progression: parseDeltaSpec(defaults?.progression ?? 5),
-    failure_reset: parseDeltaSpec(defaults?.failure_reset ?? '10%')
+    progression_model: '', // '' inherits program default
+    weight_increment: { type: 'static', value: 5 },
+    deload_threshold: 2,
+    deload_percent: 10,
+    min_reps: 8,
+    max_reps: 12,
+    progression_state: null
   };
 }
 
 function openBuilder(existingProgram = null) {
   if (existingProgram) {
+    const model = existingProgram.defaults?.progression_model || 'none';
     builderDraft = {
       editingId: existingProgram.id,
       name: existingProgram.name,
       duration_weeks: existingProgram.duration_weeks,
       rounding_lbs: existingProgram.rounding_lbs,
       defaults: {
-        progression: parseDeltaSpec(existingProgram.defaults?.progression ?? '2.5%'),
-        failure_reset: parseDeltaSpec(existingProgram.defaults?.failure_reset ?? '10%'),
+        progression_model: model,
         rest_seconds: Number(existingProgram.defaults?.rest_seconds ?? 120)
       },
       deload: {
@@ -576,24 +677,33 @@ function openBuilder(existingProgram = null) {
       days: existingProgram.days.map((d) => ({
         name: d.name,
         collapsed: false,
-        exercises: d.exercises.map((ex) => ({
-          id: ex.id,
-          name: ex.name,
-          sets: ex.sets,
-          reps: ex.reps,
-          starting_weight: ex.current_weight ?? ex.starting_weight,
-          assisted: Boolean(ex.assisted),
-          collapsed: false,
-          rest_seconds: ex.rest_seconds,
-          progression: parseDeltaSpec(ex.progression ?? existingProgram.defaults?.progression),
-          failure_reset: parseDeltaSpec(ex.failure_reset ?? existingProgram.defaults?.failure_reset)
-        }))
+        exercises: d.exercises.map((ex) => {
+          const p = ex.progression || { model };
+          const baseReps = Math.max(1, Number(ex.reps) || 8);
+          return {
+            id: ex.id,
+            name: ex.name,
+            sets: ex.sets,
+            reps: baseReps,
+            starting_weight: ex.current_weight ?? ex.starting_weight,
+            assisted: Boolean(ex.assisted),
+            collapsed: false,
+            rest_seconds: ex.rest_seconds,
+            progression_model: p.model && p.model !== model ? p.model : '',
+            weight_increment: parseWeightIncrement(p.weight_increment ?? 5),
+            deload_threshold: Math.max(1, Number(p.deload_threshold ?? 2)),
+            deload_percent: Math.round(parseDeloadPercent(p.deload_percent ?? 0.10) * 100),
+            min_reps: Math.max(1, Number(p.min_reps ?? baseReps)),
+            max_reps: Math.max(1, Number(p.max_reps ?? baseReps + 4)),
+            prev_model: p.model || model,
+            progression_state: ex.progression_state ? structuredClone(ex.progression_state) : null
+          };
+        })
       }))
     };
   } else {
     const defaults = {
-      progression: { type: 'static', value: 5 },
-      failure_reset: { type: 'percent', value: 10 },
+      progression_model: 'linear',
       rest_seconds: 120
     };
     builderDraft = {
@@ -621,35 +731,116 @@ function openBuilder(existingProgram = null) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function deltaObjToConfig(obj) {
-  if (obj.type === 'percent') return `${obj.value}%`;
-  if (obj.type === 'reps') return `${Math.max(1, Math.round(obj.value))} ${Math.round(obj.value) === 1 ? 'rep' : 'reps'}`;
-  return Number(obj.value);
+function incUnitLabel(type) {
+  return type === 'percent' ? '%' : 'lbs';
 }
 
-function deltaUnitLabel(type) {
-  if (type === 'percent') return '%';
-  if (type === 'reps') return 'reps';
-  return 'lbs';
-}
-
-function nextDeltaUnit(type) {
-  if (type === 'static') return 'percent';
-  if (type === 'percent') return 'reps';
-  return 'static';
+function toggleIncUnit(type) {
+  return type === 'percent' ? 'static' : 'percent';
 }
 
 function renderBuilder() {
   const d = builderDraft;
   const isEditing = Boolean(d.editingId);
+  const defaultModel = d.defaults.progression_model || 'none';
+  const defaultModelLabel = getProgressionModel(defaultModel).shortLabel;
+  const models = listProgressionModels();
+
+  const defaultModelOptionsHtml = models
+    .map(
+      (m) =>
+        `<option value="${m.id}" ${defaultModel === m.id ? 'selected' : ''} ${m.implemented ? '' : 'disabled'}>${escapeHtml(m.label)}${m.implemented ? '' : ' (Coming soon)'}</option>`
+    )
+    .join('');
 
   const daysHtml = d.days
     .map((day, dIdx) => {
       const exHtml = day.collapsed
         ? ''
         : day.exercises
-            .map(
-              (ex, eIdx) => `
+            .map((ex, eIdx) => {
+              const exModel = ex.progression_model || defaultModel;
+              const isOverride = Boolean(ex.progression_model);
+              const exModelOptionsHtml =
+                `<option value="" ${!isOverride ? 'selected' : ''}>Use default (${escapeHtml(defaultModelLabel)})</option>` +
+                models
+                  .map(
+                    (m) =>
+                      `<option value="${m.id}" ${ex.progression_model === m.id ? 'selected' : ''} ${m.implemented ? '' : 'disabled'}>${escapeHtml(m.label)}${m.implemented ? '' : ' (Coming soon)'}</option>`
+                  )
+                  .join('');
+
+              const summaryText =
+                exModel === 'double'
+                  ? `${ex.sets}×${ex.min_reps}–${ex.max_reps} @ ${ex.starting_weight} lbs`
+                  : `${ex.sets}×${ex.reps} @ ${ex.starting_weight} lbs`;
+
+              const modelFieldsHtml =
+                exModel === 'linear'
+                  ? `
+            <div class="form-grid-3">
+              <div class="field">
+                <label>+ Increment</label>
+                <div class="delta-input-group">
+                  <input class="text-input" type="number" step="0.5" min="0" value="${ex.weight_increment.value}"
+                         data-b="ex-inc-val" data-d="${dIdx}" data-e="${eIdx}" />
+                  <button class="delta-unit-btn" type="button"
+                          data-b="ex-inc-unit" data-d="${dIdx}" data-e="${eIdx}">
+                    ${incUnitLabel(ex.weight_increment.type)}
+                  </button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Deload Strikes</label>
+                <input class="text-input" type="number" min="1" max="10" step="1" value="${ex.deload_threshold}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="deload_threshold" />
+              </div>
+              <div class="field">
+                <label>Deload (%)</label>
+                <input class="text-input" type="number" min="0" max="50" step="1" value="${ex.deload_percent}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="deload_percent" />
+              </div>
+            </div>`
+                  : exModel === 'double'
+                    ? `
+            <div class="form-grid-3">
+              <div class="field">
+                <label>Min Reps</label>
+                <input class="text-input" type="number" min="1" step="1" value="${ex.min_reps}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="min_reps" />
+              </div>
+              <div class="field">
+                <label>Max Reps</label>
+                <input class="text-input" type="number" min="1" step="1" value="${ex.max_reps}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="max_reps" />
+              </div>
+              <div class="field">
+                <label>+ Increment</label>
+                <div class="delta-input-group">
+                  <input class="text-input" type="number" step="0.5" min="0" value="${ex.weight_increment.value}"
+                         data-b="ex-inc-val" data-d="${dIdx}" data-e="${eIdx}" />
+                  <button class="delta-unit-btn" type="button"
+                          data-b="ex-inc-unit" data-d="${dIdx}" data-e="${eIdx}">
+                    ${incUnitLabel(ex.weight_increment.type)}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="field">
+                <label>Deload Strikes</label>
+                <input class="text-input" type="number" min="1" max="10" step="1" value="${ex.deload_threshold}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="deload_threshold" />
+              </div>
+              <div class="field">
+                <label>Deload (%)</label>
+                <input class="text-input" type="number" min="0" max="50" step="1" value="${ex.deload_percent}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="deload_percent" />
+              </div>
+            </div>`
+                    : `<p class="progression-hint">No Progression — targets repeat unchanged each session.</p>`;
+
+              return `
           <div class="builder-ex-card">
             <div class="builder-ex-head">
               <button class="collapse-btn" type="button" data-b="toggle-ex" data-d="${dIdx}" data-e="${eIdx}"
@@ -661,7 +852,7 @@ function renderBuilder() {
                      data-b="ex-field" data-d="${dIdx}" data-e="${eIdx}" data-f="name" />
               ${
                 ex.collapsed
-                  ? `<span class="collapsed-summary">${ex.sets}×${ex.reps} @ ${ex.starting_weight} lbs</span>`
+                  ? `<span class="collapsed-summary">${summaryText}</span>`
                   : ''
               }
               <div class="mini-action-group">
@@ -681,11 +872,21 @@ function renderBuilder() {
                 <input class="text-input" type="number" min="1" value="${ex.sets}"
                        data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="sets" />
               </div>
+              ${
+                exModel === 'double'
+                  ? `
+              <div class="field">
+                <label>Rest (s)</label>
+                <input class="text-input" type="number" min="0" step="15" value="${ex.rest_seconds}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="rest_seconds" />
+              </div>`
+                  : `
               <div class="field">
                 <label>Reps</label>
                 <input class="text-input" type="number" min="1" value="${ex.reps}"
                        data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="reps" />
-              </div>
+              </div>`
+              }
               <div class="field">
                 <label>${isEditing ? 'Weight (lbs)' : 'Start (lbs)'}</label>
                 <div class="weight-with-plate">
@@ -695,44 +896,45 @@ function renderBuilder() {
                 </div>
               </div>
             </div>
-            <div class="form-grid-3">
+            <div class="form-grid-2">
+              <div class="field">
+                <label>Progression Model</label>
+                <select class="select-input" data-b="ex-prog-model" data-d="${dIdx}" data-e="${eIdx}">
+                  ${exModelOptionsHtml}
+                </select>
+              </div>
+              ${
+                exModel === 'double'
+                  ? `
+              <div class="field" style="justify-content:flex-end;">
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted); cursor:pointer; padding-bottom:8px;">
+                  <input type="checkbox" ${ex.assisted ? 'checked' : ''} data-b="ex-assisted" data-d="${dIdx}" data-e="${eIdx}" />
+                  Assisted (less = harder)
+                </label>
+              </div>`
+                  : `
               <div class="field">
                 <label>Rest (s)</label>
                 <input class="text-input" type="number" min="0" step="15" value="${ex.rest_seconds}"
                        data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="rest_seconds" />
-              </div>
-              <div class="field">
-                <label>+ Progress</label>
-                <div class="delta-input-group">
-                  <input class="text-input" type="number" step="0.5" min="0" value="${ex.progression.value}"
-                         data-b="ex-delta-val" data-d="${dIdx}" data-e="${eIdx}" data-f="progression" />
-                  <button class="delta-unit-btn" type="button"
-                          data-b="ex-delta-unit" data-d="${dIdx}" data-e="${eIdx}" data-f="progression">
-                    ${deltaUnitLabel(ex.progression.type)}
-                  </button>
-                </div>
-              </div>
-              <div class="field">
-                <label>- Reset</label>
-                <div class="delta-input-group">
-                  <input class="text-input" type="number" step="0.5" min="0" value="${ex.failure_reset.value}"
-                         data-b="ex-delta-val" data-d="${dIdx}" data-e="${eIdx}" data-f="failure_reset" />
-                  <button class="delta-unit-btn" type="button"
-                          data-b="ex-delta-unit" data-d="${dIdx}" data-e="${eIdx}" data-f="failure_reset">
-                    ${deltaUnitLabel(ex.failure_reset.type)}
-                  </button>
-                </div>
-              </div>
+              </div>`
+              }
             </div>
+            ${modelFieldsHtml}
+            ${
+              exModel === 'double'
+                ? ''
+                : `
             <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted); cursor:pointer;">
               <input type="checkbox" ${ex.assisted ? 'checked' : ''} data-b="ex-assisted" data-d="${dIdx}" data-e="${eIdx}" />
               Assisted exercise (less weight = harder)
-            </label>
+            </label>`
+            }
             `
             }
           </div>
-        `
-            )
+        `;
+            })
             .join('');
 
       return `
@@ -783,7 +985,7 @@ function renderBuilder() {
         <input id="b-name" class="text-input" type="text" placeholder="e.g. Push / Pull / Legs" value="${escapeHtml(d.name)}" />
       </div>
 
-      <div class="form-grid-3">
+      <div class="form-grid-2">
         <div class="field">
           <label>Length (weeks)</label>
           <input id="b-weeks" class="text-input" type="number" min="1" max="52" value="${d.duration_weeks}" />
@@ -795,10 +997,6 @@ function renderBuilder() {
             <option value="5" ${Number(d.rounding_lbs) === 5 ? 'selected' : ''}>5 lbs</option>
           </select>
         </div>
-        <div class="field">
-          <label>Default Rest (s)</label>
-          <input id="b-rest" class="text-input" type="number" min="0" step="15" value="${d.defaults.rest_seconds}" />
-        </div>
       </div>
 
       <div class="form-grid-2">
@@ -809,6 +1007,26 @@ function renderBuilder() {
         <div class="field">
           <label>Deload Weight (%)</label>
           <input id="b-deload-pct" class="text-input" type="number" min="20" max="100" step="5" value="${d.deload.weight_percent}" />
+        </div>
+      </div>
+
+      <div class="builder-defaults-section">
+        <div class="builder-defaults-head">
+          <h3>Program Defaults</h3>
+          <p>Applied to all exercises unless overridden.</p>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label>Progression Model</label>
+            <select id="b-prog-model" class="select-input">
+              ${defaultModelOptionsHtml}
+            </select>
+            <span class="field-hint">${escapeHtml(getProgressionModel(defaultModel).description)}</span>
+          </div>
+          <div class="field">
+            <label>Default Rest (s)</label>
+            <input id="b-rest" class="text-input" type="number" min="0" step="15" value="${d.defaults.rest_seconds}" />
+          </div>
         </div>
       </div>
     </section>
@@ -844,6 +1062,10 @@ function renderBuilder() {
   });
   document.getElementById('b-rest').addEventListener('change', (e) => {
     builderDraft.defaults.rest_seconds = Math.max(0, Number(e.target.value) || 120);
+  });
+  document.getElementById('b-prog-model').addEventListener('change', (e) => {
+    builderDraft.defaults.progression_model = e.target.value;
+    renderBuilder();
   });
   document.getElementById('b-deload-weeks').addEventListener('change', (e) => {
     builderDraft.deload.every_weeks = Math.max(0, Number(e.target.value) || 0);
@@ -966,23 +1188,27 @@ function renderBuilder() {
     });
   });
 
-  mainEl.querySelectorAll('[data-b="ex-delta-val"]').forEach((inp) => {
-    inp.addEventListener('change', () => {
-      const val = Math.max(0, Number(inp.value) || 0);
-      builderDraft.days[Number(inp.dataset.d)].exercises[Number(inp.dataset.e)][
-        inp.dataset.f
-      ].value = val;
+  mainEl.querySelectorAll('[data-b="ex-prog-model"]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      builderDraft.days[Number(sel.dataset.d)].exercises[Number(sel.dataset.e)].progression_model =
+        sel.value;
+      renderBuilder();
     });
   });
 
-  mainEl.querySelectorAll('[data-b="ex-delta-unit"]').forEach((btn) => {
+  mainEl.querySelectorAll('[data-b="ex-inc-val"]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const val = Math.max(0, Number(inp.value) || 0);
+      builderDraft.days[Number(inp.dataset.d)].exercises[Number(inp.dataset.e)].weight_increment.value =
+        val;
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="ex-inc-unit"]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const obj =
-        builderDraft.days[Number(btn.dataset.d)].exercises[Number(btn.dataset.e)][btn.dataset.f];
-      obj.type = nextDeltaUnit(obj.type);
-      if (obj.type === 'reps') {
-        obj.value = Math.max(1, Math.round(obj.value) || 1);
-      }
+      const inc =
+        builderDraft.days[Number(btn.dataset.d)].exercises[Number(btn.dataset.e)].weight_increment;
+      inc.type = toggleIncUnit(inc.type);
       renderBuilder();
     });
   });
@@ -1006,29 +1232,54 @@ function renderBuilder() {
   document.getElementById('btn-builder-save').addEventListener('click', () => {
     const errEl = document.getElementById('builder-error');
     try {
+      const defaultModel = builderDraft.defaults.progression_model || 'none';
       const rawObj = {
         name: builderDraft.name.trim(),
         units: 'lbs',
         duration_weeks: builderDraft.duration_weeks,
         rounding_lbs: builderDraft.rounding_lbs,
         defaults: {
-          progression: deltaObjToConfig(builderDraft.defaults.progression),
-          failure_reset: deltaObjToConfig(builderDraft.defaults.failure_reset),
+          progression_model: defaultModel,
           rest_seconds: builderDraft.defaults.rest_seconds
         },
         deload: builderDraft.deload,
         days: builderDraft.days.map((day, idx) => ({
           name: day.name.trim() || `Day ${idx + 1}`,
-          exercises: day.exercises.map((ex) => ({
-            name: ex.name.trim(),
-            sets: ex.sets,
-            reps: ex.reps,
-            starting_weight: ex.starting_weight,
-            assisted: Boolean(ex.assisted),
-            rest_seconds: ex.rest_seconds,
-            progression: deltaObjToConfig(ex.progression),
-            failure_reset: deltaObjToConfig(ex.failure_reset)
-          }))
+          exercises: day.exercises.map((ex) => {
+            const exModel = ex.progression_model || defaultModel;
+            let progression;
+            if (exModel === 'linear') {
+              progression = {
+                model: 'linear',
+                weight_increment: weightIncrementToConfig(ex.weight_increment),
+                deload_threshold: Math.max(1, Math.round(Number(ex.deload_threshold) || 2)),
+                deload_percent: Math.max(0, Math.min(0.95, (Number(ex.deload_percent) || 10) / 100))
+              };
+            } else if (exModel === 'double') {
+              progression = {
+                model: 'double',
+                min_reps: Math.max(1, Math.round(Number(ex.min_reps) || 8)),
+                max_reps: Math.max(1, Math.round(Number(ex.max_reps) || 12)),
+                weight_increment: weightIncrementToConfig(ex.weight_increment),
+                deload_threshold: Math.max(1, Math.round(Number(ex.deload_threshold) || 2)),
+                deload_percent: Math.max(0, Math.min(0.95, (Number(ex.deload_percent) || 10) / 100))
+              };
+            } else {
+              progression = { model: exModel };
+            }
+
+            const sameModel = ex.prev_model === exModel && ex.progression_state;
+            return {
+              name: ex.name.trim(),
+              sets: ex.sets,
+              reps: exModel === 'double' ? progression.min_reps : ex.reps,
+              starting_weight: ex.starting_weight,
+              assisted: Boolean(ex.assisted),
+              rest_seconds: ex.rest_seconds,
+              progression,
+              ...(sameModel ? { progression_state: ex.progression_state } : {})
+            };
+          })
         }))
       };
 
@@ -1064,6 +1315,29 @@ function renderBuilder() {
 
 function renderActiveWorkout() {
   const s = activeSession;
+  const isCompletedView = s.viewMode === 'completed';
+  const isReadOnly = isCompletedView && !s.isEditingCompleted;
+  const isModifying = isCompletedView && s.isEditingCompleted;
+
+  const completedBannerHtml = isCompletedView
+    ? `
+      <div class="completed-banner">
+        <div>
+          <h3>${isModifying ? '✎ Modifying Completed Workout' : '✓ Workout Completed'}</h3>
+          <p>
+            Completed: <strong>${formatDateTime(s.completedAt)}</strong>
+            ${s.modifiedAt ? `<br />Modified: <strong>${formatDateTime(s.modifiedAt)}</strong>` : ''}
+          </p>
+        </div>
+        ${
+          isReadOnly
+            ? `<button id="btn-modify-completed" class="btn btn-secondary btn-sm">Modify</button>`
+            : ''
+        }
+      </div>
+    `
+    : '';
+
   const deloadHtml = s.isDeload
     ? `
       <div class="deload-banner">
@@ -1083,64 +1357,162 @@ function renderActiveWorkout() {
 
   const exercisesHtml = s.exercises
     .map((ex, exIdx) => {
+      const model = ex.progression?.model || 'none';
+      const isDouble = model === 'double';
       const unloggedCount = ex.loggedSets.filter((st) => st.status === 'pending').length;
       const statusPill =
         unloggedCount > 0
           ? `<span class="unlogged-badge" title="${unloggedCount} unlogged set(s)">● ${unloggedCount} unlogged</span>`
           : `<span class="logged-done-badge">✓ Done</span>`;
 
+      const strikes =
+        model === 'linear' || model === 'double'
+          ? Number(ex.progression_state?.consecutive_failures) || 0
+          : 0;
+      const strikeThreshold =
+        model === 'linear' || model === 'double'
+          ? Number(ex.progression?.deload_threshold) || 2
+          : 0;
+      const strikeBadge =
+        strikes > 0
+          ? ` <span class="badge badge-fail">Strike ${strikes}/${strikeThreshold}</span>`
+          : '';
+
+      const firstNonMaxedIdx = isDouble
+        ? ex.loggedSets.findIndex(
+            (st) =>
+              st.lastActualReps !== null &&
+              st.lastActualReps !== undefined &&
+              st.lastActualReps < st.maxReps
+          )
+        : -1;
+
       const setsHtml = ex.loggedSets
         .map((set, setIdx) => {
+          const repsVal =
+            set.actualReps === '' || set.actualReps === null || set.actualReps === undefined
+              ? ''
+              : set.actualReps;
+          const hasPrev = set.lastActualReps !== null && set.lastActualReps !== undefined;
+          const prevReps = hasPrev ? Number(set.lastActualReps) : null;
+          const floor = hasPrev
+            ? Math.min(set.maxReps, Math.max(set.minReps, prevReps))
+            : set.minReps;
+
+          let repPlaceholder = String(set.targetReps);
+          let repLabel = 'Reps';
+          if (isDouble) {
+            if (!hasPrev) {
+              repLabel = 'Reps';
+              repPlaceholder = `${set.minReps}–${set.maxReps}`;
+            } else if (prevReps >= set.maxReps) {
+              repLabel = `Match ${set.maxReps} (prev ${prevReps})`;
+              repPlaceholder = String(set.maxReps);
+            } else if (setIdx === firstNonMaxedIdx) {
+              repLabel = `Aim ${prevReps + 1}+ (prev ${prevReps})`;
+              repPlaceholder = String(prevReps + 1);
+            } else {
+              repLabel = `Match ${floor}+ (prev ${prevReps})`;
+              repPlaceholder = String(floor);
+            }
+          }
+
+          let statusTitle = 'Enter reps performed';
+          if (isDouble && set.status !== 'pending') {
+            const actual = Number(set.actualReps);
+            if (set.status === 'pass') {
+              statusTitle =
+                actual >= set.maxReps
+                  ? `Max reps hit (${set.maxReps}+)`
+                  : `Beat previous (+${actual - prevReps} vs prev ${prevReps})`;
+            } else if (set.status === 'climb') {
+              statusTitle = hasPrev
+                ? `Matched previous (${prevReps})`
+                : `In range (climbing toward ${set.maxReps})`;
+            } else if (set.status === 'dip') {
+              statusTitle = `In range, ${actual - prevReps} vs prev ${prevReps}`;
+            } else if (set.status === 'fail') {
+              statusTitle = `Below min reps (${set.minReps}) — strike`;
+            }
+          }
+          const statusIndicator = isDouble
+            ? `<div class="set-status-pill status-${set.status}" aria-label="Set ${set.setNumber} status" title="${statusTitle}">
+                ${
+                  set.status === 'pass' || set.status === 'climb'
+                    ? '✓'
+                    : set.status === 'dip'
+                      ? '↓'
+                      : set.status === 'fail'
+                        ? '✕'
+                        : '—'
+                }
+               </div>`
+            : `<div class="set-actions">
+                <button class="set-icon-btn pass-btn ${set.status === 'pass' ? 'active' : ''}"
+                        data-action="set-status" data-status="pass" data-ex="${exIdx}" data-set="${setIdx}"
+                        aria-label="Mark set ${set.setNumber} passed" title="Pass" ${isReadOnly ? 'disabled' : ''}>✓</button>
+                <button class="set-icon-btn fail-btn ${set.status === 'fail' ? 'active' : ''}"
+                        data-action="set-status" data-status="fail" data-ex="${exIdx}" data-set="${setIdx}"
+                        aria-label="Mark set ${set.setNumber} failed" title="Fail" ${isReadOnly ? 'disabled' : ''}>✕</button>
+              </div>`;
+
           return `
-            <div class="set-row status-${set.status}">
+            <div class="set-row status-${set.status}${isDouble ? ' set-row-double' : ''}">
               <span class="set-num">Set ${set.setNumber}</span>
               <div class="set-input-wrap">
                 <label>Weight (lbs)</label>
                 <div class="weight-with-plate">
                   <input class="set-input" type="number" step="0.5" value="${set.actualWeight}"
-                         data-ex="${exIdx}" data-set="${setIdx}" data-field="actualWeight" />
-                  <button class="plate-trigger-btn" type="button" data-action="set-plate" data-ex="${exIdx}" data-set="${setIdx}" title="Plate calculator">🏋</button>
+                         data-ex="${exIdx}" data-set="${setIdx}" data-field="actualWeight" ${isReadOnly ? 'disabled' : ''} />
+                  <button class="plate-trigger-btn" type="button" data-action="set-plate" data-ex="${exIdx}" data-set="${setIdx}" title="Plate calculator" ${isReadOnly ? 'disabled' : ''}>🏋</button>
                 </div>
               </div>
               <div class="set-input-wrap">
-                <label>Reps</label>
-                <input class="set-input" type="number" step="1" value="${set.actualReps}"
-                       data-ex="${exIdx}" data-set="${setIdx}" data-field="actualReps" />
+                <label>${repLabel}</label>
+                <input class="set-input${isDouble && set.status === 'pass' ? ' rep-hit' : ''}" type="number" min="0" step="1"
+                       placeholder="${repPlaceholder}" value="${repsVal}"
+                       data-ex="${exIdx}" data-set="${setIdx}" data-field="actualReps" ${isReadOnly ? 'disabled' : ''} />
               </div>
-              <div class="set-actions">
-                <button class="set-icon-btn pass-btn ${set.status === 'pass' ? 'active' : ''}"
-                        data-action="set-status" data-status="pass" data-ex="${exIdx}" data-set="${setIdx}"
-                        aria-label="Mark set ${set.setNumber} passed" title="Pass">✓</button>
-                <button class="set-icon-btn fail-btn ${set.status === 'fail' ? 'active' : ''}"
-                        data-action="set-status" data-status="fail" data-ex="${exIdx}" data-set="${setIdx}"
-                        aria-label="Mark set ${set.setNumber} failed" title="Fail">✕</button>
-              </div>
+              ${statusIndicator}
             </div>
           `;
         })
         .join('');
 
-      const progSpec = parseDeltaSpec(ex.progression);
-      const resetSpec = parseDeltaSpec(ex.failure_reset);
-      const progSign = ex.assisted && progSpec.type !== 'reps' ? '-' : '+';
-      const resetSign = ex.assisted && resetSpec.type !== 'reps' ? '+' : '-';
+      const setsRepsLabel = isDouble
+        ? `${ex.targetSets} × ${ex.progression.min_reps}–${ex.progression.max_reps}`
+        : `${ex.targetSets} × ${ex.reps}`;
+
+      let doubleTotalHint = '';
+      if (isDouble && Array.isArray(ex.progression_state?.last_actual_reps)) {
+        const lastTotal = ex.progression_state.last_actual_reps.reduce(
+          (acc, n) => acc + (Number(n) || 0),
+          0
+        );
+        const maxTotal = ex.targetSets * ex.progression.max_reps;
+        doubleTotalHint = ` • Last: ${lastTotal}/${maxTotal} reps`;
+      }
 
       return `
         <section class="card exercise-card">
           <div class="exercise-head">
             <div>
-              <h3 class="exercise-name">${escapeHtml(ex.name)}${ex.assisted ? ' <span class="badge">Assisted</span>' : ''}${statusPill}</h3>
+              <h3 class="exercise-name">${escapeHtml(ex.name)}${ex.assisted ? ' <span class="badge">Assisted</span>' : ''}${strikeBadge}${statusPill}</h3>
               <p class="exercise-sub">
-                ${ex.targetSets} × ${ex.reps} • Rest ${ex.rest_seconds}s •
-                ${progSign}${formatDeltaSpec(ex.progression)} / ${resetSign}${formatDeltaSpec(ex.failure_reset)}
+                ${setsRepsLabel} • Rest ${ex.rest_seconds}s • ${escapeHtml(ex.progressionSummary || '')}${doubleTotalHint}
               </p>
             </div>
             <div class="exercise-head-right">
               <button class="timer-trigger-btn" data-action="start-timer" data-seconds="${ex.rest_seconds}"
                       title="Start ${ex.rest_seconds}s rest timer" aria-label="Start ${ex.rest_seconds} second rest timer">⏱</button>
               <div class="target-weight-pill">
-                <span class="target-weight-val">${ex.targetWeight} lbs</span>
-                <span class="target-weight-lbl">${s.isDeload ? `Working: ${ex.workingWeight}` : 'Target'}</span>
+                ${
+                  isDouble
+                    ? `<span class="target-weight-val">${ex.progression.min_reps}–${ex.progression.max_reps} reps</span>
+                       <span class="target-weight-lbl">${s.isDeload ? `Deload: ${ex.targetWeight} lbs (work ${ex.workingWeight})` : `@ ${ex.targetWeight} lbs`}</span>`
+                    : `<span class="target-weight-val">${ex.targetWeight} lbs</span>
+                       <span class="target-weight-lbl">${s.isDeload ? `Working: ${ex.workingWeight}` : 'Target'}</span>`
+                }
               </div>
             </div>
           </div>
@@ -1162,18 +1534,29 @@ function renderActiveWorkout() {
       </div>
     </div>
 
+    ${completedBannerHtml}
     ${deloadHtml}
     ${exercisesHtml}
 
     <div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
       <span style="font-size:0.84rem; color:var(--text-muted);">
         ${
-          totalUnlogged > 0
-            ? `<span class="unlogged-badge" style="margin-left:0; margin-right:6px;">● ${totalUnlogged} unlogged</span> Finish when ready to update next week's weights.`
-            : `<span class="logged-done-badge" style="margin-left:0; margin-right:6px;">✓ All sets logged</span> Ready to save workout.`
+          isReadOnly
+            ? `<span class="logged-done-badge" style="margin-left:0; margin-right:6px;">✓ Saved</span> Click Modify above to edit this workout.`
+            : isModifying
+              ? `Save to update this session's logged values and Modified timestamp.`
+              : totalUnlogged > 0
+                ? `<span class="unlogged-badge" style="margin-left:0; margin-right:6px;">● ${totalUnlogged} unlogged</span> Finish when ready to update next week's weights.`
+                : `<span class="logged-done-badge" style="margin-left:0; margin-right:6px;">✓ All sets logged</span> Ready to save workout.`
         }
       </span>
-      <button id="btn-finish-workout" class="btn btn-primary">Finish Workout</button>
+      ${
+        isReadOnly
+          ? `<button id="btn-done-viewing" class="btn btn-primary">Done</button>`
+          : isModifying
+            ? `<button id="btn-save-modified" class="btn btn-primary">Save Changes</button>`
+            : `<button id="btn-finish-workout" class="btn btn-primary">Finish Workout</button>`
+      }
     </div>
   `;
 
@@ -1198,9 +1581,45 @@ function renderActiveWorkout() {
       const exIdx = Number(inp.dataset.ex);
       const setIdx = Number(inp.dataset.set);
       const field = inp.dataset.field;
+      const ex = activeSession.exercises[exIdx];
+      const set = ex.loggedSets[setIdx];
+      const isDouble = ex.progression?.model === 'double';
+
+      if (field === 'actualReps' && isDouble) {
+        const raw = inp.value.trim();
+        if (raw === '') {
+          set.actualReps = '';
+          set.status = 'pending';
+        } else {
+          const val = Number(raw);
+          if (!Number.isNaN(val)) {
+            const reps = Math.max(0, Math.round(val));
+            const wasPending = set.status === 'pending';
+            const hasPrev = set.lastActualReps !== null && set.lastActualReps !== undefined;
+            const prevReps = hasPrev ? Number(set.lastActualReps) : null;
+            set.actualReps = reps;
+            if (reps < set.minReps) {
+              set.status = 'fail';
+            } else if (hasPrev && reps < prevReps) {
+              set.status = 'dip';
+            } else if (reps >= set.maxReps || (hasPrev && reps > prevReps)) {
+              set.status = 'pass';
+            } else {
+              set.status = 'climb';
+            }
+            if (wasPending) {
+              startRestTimer(ex.rest_seconds);
+            }
+          }
+        }
+        persistActiveSessionIfStarted();
+        renderActiveWorkout();
+        return;
+      }
+
       const val = Number(inp.value);
       if (!Number.isNaN(val)) {
-        activeSession.exercises[exIdx].loggedSets[setIdx][field] = val;
+        set[field] = val;
         persistActiveSessionIfStarted();
       }
     });
@@ -1238,7 +1657,55 @@ function renderActiveWorkout() {
     });
   });
 
-  document.getElementById('btn-finish-workout').addEventListener('click', finishActiveWorkout);
+  const modifyBtn = document.getElementById('btn-modify-completed');
+  if (modifyBtn) {
+    modifyBtn.addEventListener('click', () => {
+      activeSession.isEditingCompleted = true;
+      renderActiveWorkout();
+    });
+  }
+
+  const doneViewBtn = document.getElementById('btn-done-viewing');
+  if (doneViewBtn) {
+    doneViewBtn.addEventListener('click', () => {
+      activeSession = null;
+      render();
+    });
+  }
+
+  const saveModBtn = document.getElementById('btn-save-modified');
+  if (saveModBtn) {
+    saveModBtn.addEventListener('click', saveModifiedSession);
+  }
+
+  const finishBtn = document.getElementById('btn-finish-workout');
+  if (finishBtn) {
+    finishBtn.addEventListener('click', finishActiveWorkout);
+  }
+}
+
+function saveModifiedSession() {
+  const s = activeSession;
+  const idx = state.sessions.findIndex((sess) => sess.id === s.id);
+  if (idx === -1) return;
+
+  const modifiedAt = new Date().toISOString();
+  state.sessions[idx] = {
+    ...state.sessions[idx],
+    exercises: structuredClone(s.exercises),
+    modifiedAt
+  };
+  saveState(state);
+  activeSession = {
+    ...structuredClone(state.sessions[idx]),
+    durationWeeks: s.durationWeeks,
+    roundingLbs: s.roundingLbs,
+    deloadPercent: s.deloadPercent,
+    viewMode: 'completed',
+    isEditingCompleted: false
+  };
+  showToast('Workout updated!');
+  render();
 }
 
 function finishActiveWorkout() {
@@ -1247,25 +1714,27 @@ function finishActiveWorkout() {
   if (!prog) return;
 
   const day = prog.days[s.dayIndex];
-  const updates = [];
+  const counts = { advance: 0, climb: 0, strike: 0, deload: 0 };
 
-  // Update working weights for non-deload sessions
+  // Evaluate progression for non-deload sessions
   if (!s.isDeload) {
     s.exercises.forEach((ex, idx) => {
-      const logged = ex.loggedSets.filter((st) => st.status !== 'pending');
-      if (logged.length === 0) return;
-
-      const anyFailed = logged.some((st) => st.status === 'fail');
-      const allPassed = !anyFailed && logged.length === ex.loggedSets.length;
-
-      if (allPassed || anyFailed) {
-        const { nextWeight, nextReps } = computeNextTargets(day.exercises[idx], allPassed, prog);
-        if (nextWeight !== day.exercises[idx].current_weight || nextReps !== day.exercises[idx].reps) {
-          updates.push(ex.name);
-        }
-        day.exercises[idx].current_weight = nextWeight;
-        day.exercises[idx].reps = nextReps;
+      const targetEx = day.exercises[idx];
+      if (!targetEx) return;
+      const result = evaluateExerciseProgression(targetEx, ex.loggedSets, prog);
+      if (result.exercisePatch) {
+        Object.assign(targetEx, result.exercisePatch);
       }
+      if (result.statePatch) {
+        targetEx.progression_state = {
+          ...(targetEx.progression_state || {}),
+          ...result.statePatch
+        };
+      }
+      if (result.outcome === 'advance') counts.advance += 1;
+      else if (result.outcome === 'climb_reps') counts.climb += 1;
+      else if (result.outcome === 'hold_strike') counts.strike += 1;
+      else if (result.outcome === 'deload') counts.deload += 1;
     });
   }
 
@@ -1284,10 +1753,12 @@ function finishActiveWorkout() {
   state.sessions.unshift({
     id: `sess_${Date.now()}`,
     completedAt: new Date().toISOString(),
+    modifiedAt: null,
     programId: s.programId,
     programName: s.programName,
     week: s.week,
     isDeload: s.isDeload,
+    dayIndex: s.dayIndex,
     dayName: s.dayName,
     exercises: s.exercises
   });
@@ -1298,8 +1769,16 @@ function finishActiveWorkout() {
   saveState(state);
   stopRestTimer();
   activeSession = null;
-  const updateWord = updates.length === 1 ? 'exercise' : 'exercises';
-  showToast(s.isDeload ? 'Deload session logged!' : `Workout saved! ${updates.length} ${updateWord} updated.`);
+  if (s.isDeload) {
+    showToast('Deload session logged!');
+  } else {
+    const parts = [];
+    if (counts.advance) parts.push(`${counts.advance} advanced`);
+    if (counts.climb) parts.push(`${counts.climb} climbing`);
+    if (counts.strike) parts.push(`${counts.strike} strike`);
+    if (counts.deload) parts.push(`${counts.deload} deloaded`);
+    showToast(parts.length ? `Workout saved! ${parts.join(', ')}.` : 'Workout saved!');
+  }
   render();
 }
 
@@ -1504,17 +1983,19 @@ function renderHistory() {
       ? `<div class="card empty-state"><h2>No completed workouts yet</h2><p>Finish a workout session to log sets and export tidy CSV data for analysis.</p></div>`
       : state.sessions
           .map((s) => {
-            const dt = new Date(s.completedAt).toLocaleString(undefined, {
-              month: 'short',
-              day: 'numeric',
-              hour: 'numeric',
-              minute: '2-digit'
-            });
+            const dt = formatDateTime(s.completedAt);
+            const dtMod = s.modifiedAt ? ` • Modified ${formatDateTime(s.modifiedAt)}` : '';
             const exSummary = s.exercises
               .map((ex) => {
                 const passed = ex.loggedSets.filter((st) => st.status === 'pass').length;
+                const climbing = ex.loggedSets.filter((st) => st.status === 'climb').length;
+                const dips = ex.loggedSets.filter((st) => st.status === 'dip').length;
                 const failed = ex.loggedSets.filter((st) => st.status === 'fail').length;
-                return `<div><strong>${escapeHtml(ex.name)}</strong> — ${ex.targetWeight} lbs (${passed} pass${failed ? `, ${failed} fail` : ''})</div>`;
+                const parts = [`${passed} pass`];
+                if (climbing) parts.push(`${climbing} in range`);
+                if (dips) parts.push(`${dips} dip`);
+                if (failed) parts.push(`${failed} fail`);
+                return `<div><strong>${escapeHtml(ex.name)}</strong> — ${ex.targetWeight} lbs (${parts.join(', ')})</div>`;
               })
               .join('');
 
@@ -1523,7 +2004,7 @@ function renderHistory() {
                 <div class="session-head">
                   <div>
                     <strong>${escapeHtml(s.programName)} — ${escapeHtml(s.dayName)}</strong>
-                    <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">${dt}</div>
+                    <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">${dt}${dtMod}</div>
                   </div>
                   <div style="display:flex; gap:6px;">
                     <span class="badge">Week ${s.week}</span>

@@ -6,9 +6,8 @@ rounding_lbs: 2.5           # Round calculated weights to nearest 2.5 or 5 lbs
 
 # Defaults applied to any exercise unless overridden below
 defaults:
-  progression: "2.5%"       # On all sets passed: percentage ("2.5%") or static lbs (5)
-  failure_reset: "10%"      # On any set failed: percentage ("10%") or static lbs (10)
-  rest_seconds: 120         # Default rest timer between sets
+  progression_model: "linear"  # "none" | "linear" | "double" (planned: dynamic_double, triple, autoregulated_rir, wave_loading)
+  rest_seconds: 120            # Default rest timer between sets
 
 deload:
   every_weeks: 4            # Trigger a deload week every 4th week (Week 4, 8, 12)
@@ -22,27 +21,42 @@ days:
         sets: 4
         reps: 5
         starting_weight: 135
-        progression: 5          # Static +5 lbs on success
-        failure_reset: "10%"    # -10% on failure
         rest_seconds: 150
+        progression:
+          model: "linear"
+          weight_increment: 5       # Static +5 lbs on success
+          deload_threshold: 2       # Strikes before deload
+          deload_percent: 0.1       # 10% reset on stall
       - name: "Barbell Row"
         sets: 4
-        reps: 6
+        reps: 8
         starting_weight: 115
-        progression: "2.5%"
         rest_seconds: 120
+        progression:
+          model: "double"          # Override default linear -> double progression
+          min_reps: 8
+          max_reps: 12
+          weight_increment: 5
       - name: "Overhead Press"
         sets: 3
         reps: 8
         starting_weight: 75
-        progression: 2.5
         rest_seconds: 120
+        progression:
+          model: "linear"
+          weight_increment: 2.5
+          deload_threshold: 2
+          deload_percent: 0.1
       - name: "Lat Pulldown"
         sets: 3
         reps: 10
         starting_weight: 100
-        progression: 5
         rest_seconds: 90
+        progression:
+          model: "double"
+          min_reps: 10
+          max_reps: 12
+          weight_increment: 5
 
   - name: "Lower A"
     exercises:
@@ -50,24 +64,39 @@ days:
         sets: 4
         reps: 5
         starting_weight: 185
-        progression: 5
-        failure_reset: "10%"
         rest_seconds: 180
+        progression:
+          model: "linear"
+          weight_increment: 5
+          deload_threshold: 2
+          deload_percent: 0.1
       - name: "Romanian Deadlift"
         sets: 3
         reps: 8
         starting_weight: 155
-        progression: "5%"
         rest_seconds: 150
+        progression:
+          model: "linear"
+          weight_increment: "5%"
+          deload_threshold: 2
+          deload_percent: 0.1
       - name: "Bulgarian Split Squat"
         sets: 3
         reps: 10
         starting_weight: 40
-        progression: 5
         rest_seconds: 90
+        progression:
+          model: "linear"
+          weight_increment: 5
+          deload_threshold: 2
+          deload_percent: 0.1
       - name: "Standing Calf Raise"
         sets: 3
         reps: 15
         starting_weight: 90
-        progression: 5
         rest_seconds: 60
+        progression:
+          model: "linear"
+          weight_increment: 5
+          deload_threshold: 2
+          deload_percent: 0.1

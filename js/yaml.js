@@ -183,8 +183,7 @@ export function programToYAML(prog) {
     `rounding_lbs: ${Number(prog.rounding_lbs) || 2.5}`,
     ``,
     `defaults:`,
-    `  progression: ${yamlDelta(prog.defaults?.progression ?? '2.5%')}`,
-    `  failure_reset: ${yamlDelta(prog.defaults?.failure_reset ?? '10%')}`,
+    `  progression_model: ${yamlStr(prog.defaults?.progression_model ?? 'none')}`,
     `  rest_seconds: ${Number(prog.defaults?.rest_seconds ?? 120)}`,
     ``,
     `deload:`,
@@ -206,14 +205,29 @@ export function programToYAML(prog) {
       if (ex.assisted) {
         lines.push(`        assisted: true`);
       }
-      if (ex.progression !== undefined && ex.progression !== prog.defaults?.progression) {
-        lines.push(`        progression: ${yamlDelta(ex.progression)}`);
-      }
-      if (ex.failure_reset !== undefined && ex.failure_reset !== prog.defaults?.failure_reset) {
-        lines.push(`        failure_reset: ${yamlDelta(ex.failure_reset)}`);
-      }
       if (ex.rest_seconds !== undefined && Number(ex.rest_seconds) !== Number(prog.defaults?.rest_seconds)) {
         lines.push(`        rest_seconds: ${Number(ex.rest_seconds)}`);
+      }
+      const p = ex.progression;
+      if (p && p.model && (p.model !== 'none' || prog.defaults?.progression_model !== 'none')) {
+        lines.push(`        progression:`);
+        lines.push(`          model: ${yamlStr(p.model)}`);
+        if (p.model === 'linear') {
+          lines.push(`          weight_increment: ${yamlDelta(p.weight_increment ?? 5)}`);
+          lines.push(`          deload_threshold: ${Number(p.deload_threshold ?? 2)}`);
+          lines.push(`          deload_percent: ${Number(p.deload_percent ?? 0.1)}`);
+        } else if (p.model === 'double') {
+          lines.push(`          min_reps: ${Number(p.min_reps ?? ex.reps ?? 8)}`);
+          lines.push(`          max_reps: ${Number(p.max_reps ?? 12)}`);
+          lines.push(`          weight_increment: ${yamlDelta(p.weight_increment ?? 5)}`);
+          lines.push(`          deload_threshold: ${Number(p.deload_threshold ?? 2)}`);
+          lines.push(`          deload_percent: ${Number(p.deload_percent ?? 0.1)}`);
+        } else {
+          for (const [k, v] of Object.entries(p)) {
+            if (k === 'model' || v === undefined || v === null) continue;
+            lines.push(`          ${k}: ${yamlDelta(v)}`);
+          }
+        }
       }
     }
   }
