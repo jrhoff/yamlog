@@ -1782,7 +1782,7 @@ function finishActiveWorkout() {
   render();
 }
 
-function buildLineChartSVG(points, unit = 'lbs', color = '#10b981') {
+function buildLineChartSVG(points, unit = 'lbs', color = '#3f6b4e') {
   const W = 560;
   const H = 190;
   const padL = 44;
@@ -1817,8 +1817,8 @@ function buildLineChartSVG(points, unit = 'lbs', color = '#10b981') {
     .map((t) => {
       const y = yAt(t).toFixed(1);
       return `
-        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#253146" stroke-dasharray="3 3" />
-        <text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" fill="#94a3b8" font-size="11">${Math.round(t)}</text>
+        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3" />
+        <text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" fill="var(--text-muted)" font-size="11">${Math.round(t)}</text>
       `;
     })
     .join('');
@@ -1827,12 +1827,12 @@ function buildLineChartSVG(points, unit = 'lbs', color = '#10b981') {
     .map((p, i) => {
       const x = xAt(i).toFixed(1);
       const y = yAt(p.value).toFixed(1);
-      const fill = p.isDeload ? '#f59e0b' : color;
+      const fill = p.isDeload ? '#b07a25' : color;
       return `
-        <circle cx="${x}" cy="${y}" r="5" fill="${fill}" stroke="#0b0f17" stroke-width="2">
+        <circle cx="${x}" cy="${y}" r="5" fill="${fill}" stroke="var(--surface)" stroke-width="2">
           <title>${escapeHtml(p.label)}: ${p.value} ${unit}${p.isDeload ? ' (Deload)' : ''}</title>
         </circle>
-        <text x="${x}" y="${H - 8}" text-anchor="middle" fill="#94a3b8" font-size="10">${escapeHtml(p.label)}</text>
+        <text x="${x}" y="${H - 8}" text-anchor="middle" fill="var(--text-muted)" font-size="10">${escapeHtml(p.label)}</text>
       `;
     })
     .join('');
@@ -1929,7 +1929,7 @@ function renderProgress() {
     <div class="kpi-grid">
       <div class="kpi-card">
         <div class="kpi-label">Peak Weight</div>
-        <div class="kpi-val" style="color:#6ee7b7;">${peakWeight} lbs</div>
+        <div class="kpi-val" style="color:var(--primary-ink);">${peakWeight} lbs</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Total Volume</div>
@@ -1950,12 +1950,12 @@ function renderProgress() {
               <h3 style="margin:0; font-size:0.95rem;">Weight Progression (lbs)</h3>
               <span style="font-size:0.72rem; color:var(--text-muted);">🟢 Working • 🟡 Deload</span>
             </div>
-            <div class="chart-wrap">${buildLineChartSVG(weightPoints, 'lbs', '#10b981')}</div>
+            <div class="chart-wrap">${buildLineChartSVG(weightPoints, 'lbs', '#3f6b4e')}</div>
           </section>
 
           <section class="card">
             <h3 style="margin:0; font-size:0.95rem;">Session Volume (Weight × Reps)</h3>
-            <div class="chart-wrap">${buildLineChartSVG(volumePoints, 'lbs', '#38bdf8')}</div>
+            <div class="chart-wrap">${buildLineChartSVG(volumePoints, 'lbs', '#43617a')}</div>
           </section>
         `
     }

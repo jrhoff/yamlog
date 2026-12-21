@@ -1,19 +1,33 @@
 :root {
-  --bg: #0b0f17;
-  --surface: #131a26;
-  --surface-2: #1b2434;
-  --border: #253146;
-  --text: #f1f5f9;
-  --text-muted: #94a3b8;
-  --primary: #10b981;
-  --primary-hover: #059669;
-  --primary-soft: rgba(16, 185, 129, 0.14);
-  --amber: #f59e0b;
-  --amber-soft: rgba(245, 158, 11, 0.16);
-  --danger: #f43f5e;
-  --danger-soft: rgba(244, 63, 94, 0.15);
+  --bg: #f1eae0;
+  --surface: #e8ded0;
+  --surface-2: #ddd1bf;
+  --border: #c9ba9f;
+  --border-strong: #b4a284;
+  --text: #2f241d;
+  --text-muted: #6b5a4d;
+  --primary: #3f6b4e;
+  --primary-hover: #32573f;
+  --primary-text: #f5efe6;
+  --primary-ink: #2c4f38;
+  --primary-soft: rgba(63, 107, 78, 0.14);
+  --primary-border: rgba(63, 107, 78, 0.4);
+  --climb: #43617a;
+  --climb-ink: #2f485c;
+  --climb-soft: rgba(67, 97, 122, 0.13);
+  --climb-border: rgba(67, 97, 122, 0.4);
+  --amber: #b07a25;
+  --amber-ink: #825715;
+  --amber-soft: rgba(176, 122, 37, 0.15);
+  --amber-border: rgba(176, 122, 37, 0.42);
+  --danger: #a84632;
+  --danger-text: #f5efe6;
+  --danger-ink: #823121;
+  --danger-soft: rgba(168, 70, 50, 0.14);
+  --danger-border: rgba(168, 70, 50, 0.4);
   --radius: 14px;
   --radius-sm: 10px;
+  --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -26,7 +40,12 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(rgba(60, 40, 20, 0.045) 1px, transparent 0),
+    radial-gradient(rgba(60, 40, 20, 0.028) 1px, transparent 0);
+  background-size: 18px 18px;
+  background-position: 0 0, 9px 9px;
   color: var(--text);
   font-family: var(--font-sans);
   min-height: 100dvh;
@@ -54,7 +73,7 @@ body.timer-active .app-shell {
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
-  background: rgba(11, 15, 23, 0.9);
+  background: rgba(241, 234, 224, 0.92);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
@@ -73,7 +92,8 @@ body.timer-active .app-shell {
 
 .brand h1 {
   margin: 0;
-  font-size: 1.05rem;
+  font-family: var(--font-serif);
+  font-size: 1.08rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -126,7 +146,7 @@ body.timer-active .app-shell {
 
 .btn-primary {
   background: var(--primary);
-  color: #04130d;
+  color: var(--primary-text);
 }
 
 .btn-primary:hover {
@@ -140,7 +160,7 @@ body.timer-active .app-shell {
 }
 
 .btn-secondary:hover {
-  border-color: #3b4c68;
+  border-color: var(--border-strong);
 }
 
 .btn-ghost {
@@ -156,8 +176,8 @@ body.timer-active .app-shell {
 
 .btn-danger-soft {
   background: var(--danger-soft);
-  color: #fda4af;
-  border-color: rgba(244, 63, 94, 0.3);
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
 }
 
 .icon-btn {
@@ -180,6 +200,7 @@ body.timer-active .app-shell {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 16px;
+  box-shadow: 0 2px 10px rgba(47, 36, 29, 0.05);
 }
 
 .empty-state {
@@ -189,6 +210,7 @@ body.timer-active .app-shell {
 
 .empty-state h2 {
   margin: 0 0 8px;
+  font-family: var(--font-serif);
   font-size: 1.15rem;
 }
 
@@ -210,7 +232,8 @@ body.timer-active .app-shell {
 
 .program-title {
   margin: 0;
-  font-size: 1.08rem;
+  font-family: var(--font-serif);
+  font-size: 1.1rem;
   font-weight: 700;
 }
 
@@ -235,20 +258,20 @@ body.timer-active .app-shell {
 
 .badge-deload {
   background: var(--amber-soft);
-  color: #fcd34d;
-  border-color: rgba(245, 158, 11, 0.45);
+  color: var(--amber-ink);
+  border-color: var(--amber-border);
 }
 
 .badge-pass {
   background: var(--primary-soft);
-  color: #6ee7b7;
-  border-color: rgba(16, 185, 129, 0.35);
+  color: var(--primary-ink);
+  border-color: var(--primary-border);
 }
 
 .badge-fail {
   background: var(--danger-soft);
-  color: #fda4af;
-  border-color: rgba(244, 63, 94, 0.35);
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
 }
 
 .day-pills {
@@ -270,21 +293,21 @@ body.timer-active .app-shell {
 }
 
 .day-pill.is-next {
-  border-color: rgba(56, 189, 248, 0.55);
-  background: rgba(56, 189, 248, 0.12);
-  color: #bae6fd;
+  border-color: var(--climb-border);
+  background: var(--climb-soft);
+  color: var(--climb-ink);
 }
 
 .day-pill.is-inprog {
-  border-color: rgba(245, 158, 11, 0.55);
+  border-color: var(--amber-border);
   background: var(--amber-soft);
-  color: #fcd34d;
+  color: var(--amber-ink);
 }
 
 .day-pill.is-done {
-  border-color: rgba(16, 185, 129, 0.45);
-  background: rgba(16, 185, 129, 0.1);
-  color: #6ee7b7;
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
 }
 
 .program-last-session {
@@ -294,8 +317,8 @@ body.timer-active .app-shell {
 }
 
 .completed-banner {
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(16, 185, 129, 0.45);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
   border-radius: var(--radius);
   padding: 12px 14px;
   display: flex;
@@ -307,13 +330,13 @@ body.timer-active .app-shell {
 .completed-banner h3 {
   margin: 0 0 2px;
   font-size: 0.94rem;
-  color: #6ee7b7;
+  color: var(--primary-ink);
 }
 
 .completed-banner p {
   margin: 0;
   font-size: 0.78rem;
-  color: #a7f3d0;
+  color: var(--text);
   line-height: 1.35;
 }
 
@@ -329,8 +352,8 @@ body.timer-active .app-shell {
 
 /* Deload Banner */
 .deload-banner {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.1));
-  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: linear-gradient(135deg, rgba(176, 122, 37, 0.16), rgba(176, 122, 37, 0.08));
+  border: 1px solid var(--amber-border);
   border-radius: var(--radius);
   padding: 14px 16px;
   display: flex;
@@ -346,13 +369,13 @@ body.timer-active .app-shell {
 .deload-banner h3 {
   margin: 0 0 3px;
   font-size: 0.96rem;
-  color: #fcd34d;
+  color: var(--amber-ink);
 }
 
 .deload-banner p {
   margin: 0;
   font-size: 0.82rem;
-  color: #fde68a;
+  color: var(--text);
   line-height: 1.35;
 }
 
@@ -366,7 +389,8 @@ body.timer-active .app-shell {
 
 .workout-title {
   margin: 0;
-  font-size: 1.12rem;
+  font-family: var(--font-serif);
+  font-size: 1.14rem;
 }
 
 .workout-sub {
@@ -390,7 +414,8 @@ body.timer-active .app-shell {
 
 .exercise-name {
   margin: 0;
-  font-size: 1rem;
+  font-family: var(--font-serif);
+  font-size: 1.02rem;
   font-weight: 700;
 }
 
@@ -413,7 +438,7 @@ body.timer-active .app-shell {
   display: block;
   font-size: 1.05rem;
   font-weight: 800;
-  color: #6ee7b7;
+  color: var(--primary-ink);
   font-variant-numeric: tabular-nums;
 }
 
@@ -440,23 +465,23 @@ body.timer-active .app-shell {
 }
 
 .set-row.status-pass {
-  border-color: rgba(16, 185, 129, 0.45);
-  background: rgba(16, 185, 129, 0.08);
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
 }
 
 .set-row.status-climb {
-  border-color: rgba(56, 189, 248, 0.45);
-  background: rgba(56, 189, 248, 0.08);
+  border-color: var(--climb-border);
+  background: var(--climb-soft);
 }
 
 .set-row.status-dip {
-  border-color: rgba(245, 158, 11, 0.5);
-  background: rgba(245, 158, 11, 0.09);
+  border-color: var(--amber-border);
+  background: var(--amber-soft);
 }
 
 .set-row.status-fail {
-  border-color: rgba(244, 63, 94, 0.45);
-  background: rgba(244, 63, 94, 0.08);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
 }
 
 .set-row-double {
@@ -464,9 +489,9 @@ body.timer-active .app-shell {
 }
 
 .set-input.rep-hit {
-  border-color: rgba(16, 185, 129, 0.7);
-  background: rgba(16, 185, 129, 0.14);
-  color: #6ee7b7;
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
   font-weight: 700;
 }
 
@@ -486,25 +511,25 @@ body.timer-active .app-shell {
 .set-status-pill.status-pass {
   background: var(--primary);
   border-color: var(--primary);
-  color: #04130d;
+  color: var(--primary-text);
 }
 
 .set-status-pill.status-climb {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: rgba(56, 189, 248, 0.6);
-  color: #7dd3fc;
+  background: var(--climb-soft);
+  border-color: var(--climb-border);
+  color: var(--climb-ink);
 }
 
 .set-status-pill.status-dip {
   background: var(--amber-soft);
-  border-color: rgba(245, 158, 11, 0.6);
-  color: #fcd34d;
+  border-color: var(--amber-border);
+  color: var(--amber-ink);
 }
 
 .set-status-pill.status-fail {
   background: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: var(--danger-text);
 }
 
 .field-hint {
@@ -598,24 +623,24 @@ body.timer-active .app-shell {
 }
 
 .set-icon-btn.pass-btn:hover {
-  border-color: rgba(16, 185, 129, 0.6);
-  color: #6ee7b7;
+  border-color: var(--primary-border);
+  color: var(--primary-ink);
 }
 
 .set-icon-btn.fail-btn:hover {
-  border-color: rgba(244, 63, 94, 0.6);
-  color: #fda4af;
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
 }
 
 .set-icon-btn.pass-btn.active {
   background: var(--primary);
-  color: #04130d;
+  color: var(--primary-text);
   border-color: var(--primary);
 }
 
 .set-icon-btn.fail-btn.active {
   background: var(--danger);
-  color: #fff;
+  color: var(--danger-text);
   border-color: var(--danger);
 }
 
@@ -653,8 +678,8 @@ body.timer-active .app-shell {
   font-size: 0.68rem;
   font-weight: 700;
   background: var(--amber-soft);
-  color: #fcd34d;
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: var(--amber-ink);
+  border: 1px solid var(--amber-border);
   margin-left: 6px;
   vertical-align: middle;
 }
@@ -668,8 +693,8 @@ body.timer-active .app-shell {
   font-size: 0.68rem;
   font-weight: 700;
   background: var(--primary-soft);
-  color: #6ee7b7;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: var(--primary-ink);
+  border: 1px solid var(--primary-border);
   margin-left: 6px;
   vertical-align: middle;
 }
@@ -739,17 +764,17 @@ body.timer-active .app-shell {
   transform: translateX(-50%);
   bottom: 70px;
   width: min(648px, calc(100% - 24px));
-  background: #111827;
-  border: 1px solid #334155;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 14px;
   overflow: hidden;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 10px 28px rgba(47, 36, 29, 0.16);
   z-index: 30;
 }
 
 .timer-progress-track {
   height: 4px;
-  background: #1e293b;
+  background: var(--surface-2);
 }
 
 .timer-progress-fill {
@@ -830,7 +855,7 @@ body.timer-active .app-shell {
   max-width: 680px;
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  background: rgba(11, 15, 23, 0.95);
+  background: rgba(241, 234, 224, 0.95);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
   padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
@@ -854,7 +879,7 @@ body.timer-active .app-shell {
 }
 
 .nav-btn.active {
-  color: var(--primary);
+  color: var(--primary-ink);
   background: var(--primary-soft);
 }
 
@@ -866,7 +891,7 @@ body.timer-active .app-shell {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(4, 7, 12, 0.78);
+  background: rgba(47, 36, 29, 0.48);
   backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
@@ -897,7 +922,8 @@ body.timer-active .app-shell {
 
 .modal-header h2 {
   margin: 0;
-  font-size: 1.02rem;
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
 }
 
 .modal-body {
@@ -927,7 +953,7 @@ body.timer-active .app-shell {
   align-items: center;
   justify-content: center;
   padding: 12px;
-  border: 1px dashed #3b4c68;
+  border: 1px dashed var(--border-strong);
   border-radius: 10px;
   background: var(--surface-2);
   font-size: 0.84rem;
@@ -942,7 +968,7 @@ body.timer-active .app-shell {
 .yaml-editor {
   width: 100%;
   background: var(--bg);
-  color: #e2e8f0;
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
@@ -954,8 +980,8 @@ body.timer-active .app-shell {
 
 .error-box {
   background: var(--danger-soft);
-  border: 1px solid rgba(244, 63, 94, 0.4);
-  color: #fecdd3;
+  border: 1px solid var(--danger-border);
+  color: var(--danger-ink);
   border-radius: 9px;
   padding: 10px 12px;
   font-size: 0.82rem;
@@ -967,14 +993,14 @@ body.timer-active .app-shell {
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
-  background: #1e293b;
-  color: var(--text);
-  border: 1px solid #334155;
+  background: #3a2c22;
+  color: #f5efe6;
+  border: 1px solid #523f31;
   padding: 9px 16px;
   border-radius: 999px;
   font-size: 0.84rem;
   font-weight: 600;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 8px 24px rgba(47, 36, 29, 0.25);
   z-index: 60;
 }
 
@@ -1054,7 +1080,7 @@ body.timer-active .app-shell {
 
 .delta-unit-btn:hover {
   border-color: var(--primary);
-  color: #6ee7b7;
+  color: var(--primary-ink);
 }
 
 .builder-day-card {
@@ -1090,7 +1116,7 @@ body.timer-active .app-shell {
 
 .collapse-btn:hover {
   color: var(--text);
-  border-color: #3b4c68;
+  border-color: var(--border-strong);
 }
 
 .collapsed-summary {
@@ -1122,12 +1148,12 @@ body.timer-active .app-shell {
 
 .mini-btn:hover {
   color: var(--text);
-  border-color: #3b4c68;
+  border-color: var(--border-strong);
 }
 
 .mini-btn.danger:hover {
-  color: #fda4af;
-  border-color: rgba(244, 63, 94, 0.5);
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
 }
 
 .weight-with-plate {
@@ -1154,7 +1180,7 @@ body.timer-active .app-shell {
 
 .plate-trigger-btn:hover {
   border-color: var(--primary);
-  color: #6ee7b7;
+  color: var(--primary-ink);
 }
 
 /* Plate Calculator Modal */
@@ -1170,7 +1196,7 @@ body.timer-active .app-shell {
   display: block;
   font-size: 1.65rem;
   font-weight: 800;
-  color: #6ee7b7;
+  color: var(--primary-ink);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1189,7 +1215,7 @@ body.timer-active .app-shell {
 .plate-bar-btn.active {
   background: var(--primary-soft);
   border-color: var(--primary);
-  color: #6ee7b7;
+  color: var(--primary-ink);
 }
 
 .plate-sleeve {
@@ -1206,8 +1232,8 @@ body.timer-active .app-shell {
 
 .plate-chip {
   background: var(--primary-soft);
-  border: 1px solid rgba(16, 185, 129, 0.45);
-  color: #a7f3d0;
+  border: 1px solid var(--primary-border);
+  color: var(--primary-ink);
   border-radius: 8px;
   padding: 4px 9px;
   font-family: var(--font-mono);
@@ -1218,8 +1244,8 @@ body.timer-active .app-shell {
 
 .plate-chip:hover {
   background: var(--danger-soft);
-  border-color: rgba(244, 63, 94, 0.45);
-  color: #fda4af;
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
 }
 
 .plate-grid {
@@ -1243,7 +1269,7 @@ body.timer-active .app-shell {
 .plate-add-btn:hover {
   border-color: var(--primary);
   background: var(--primary-soft);
-  color: #6ee7b7;
+  color: var(--primary-ink);
 }
 
 .builder-ex-card {

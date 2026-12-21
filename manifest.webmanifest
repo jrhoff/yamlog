@@ -4,8 +4,8 @@
   "description": "Offline-first YAML-driven gym tracker with auto-progression, deloads, and tidy CSV export.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0b0f17",
-  "theme_color": "#0b0f17",
+  "background_color": "#f1eae0",
+  "theme_color": "#f1eae0",
   "orientation": "portrait-primary",
   "icons": [
     {

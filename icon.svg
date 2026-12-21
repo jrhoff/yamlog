@@ -1,8 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0f172a"/>
-  <rect x="76" y="176" width="44" height="160" rx="14" fill="#10b981"/>
-  <rect x="132" y="136" width="48" height="240" rx="16" fill="#34d399"/>
-  <rect x="180" y="232" width="152" height="48" rx="12" fill="#e2e8f0"/>
-  <rect x="332" y="136" width="48" height="240" rx="16" fill="#34d399"/>
-  <rect x="392" y="176" width="44" height="160" rx="14" fill="#10b981"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <!-- Rounded espresso tile background -->
+  <rect width="16" height="16" rx="3.2" fill="#3a2c22" shape-rendering="auto"/>
+  <!-- Little two-tone green sprout -->
+  <rect x="11" y="2" width="1" height="1" fill="#79a87d"/>
+  <rect x="10" y="3" width="2" height="1" fill="#79a87d"/>
+  <rect x="12" y="3" width="2" height="1" fill="#4a7c59"/>
+  <rect x="9" y="4" width="1" height="1" fill="#79a87d"/>
+  <rect x="10" y="4" width="3" height="1" fill="#4a7c59"/>
+  <!-- Yam pixel outline (#231912) -->
+  <rect x="8" y="5" width="3" height="1" fill="#231912"/>
+  <rect x="6" y="6" width="2" height="1" fill="#231912"/>
+  <rect x="11" y="6" width="1" height="1" fill="#231912"/>
+  <rect x="5" y="7" width="1" height="1" fill="#231912"/>
+  <rect x="12" y="7" width="1" height="1" fill="#231912"/>
+  <rect x="4" y="8" width="1" height="1" fill="#231912"/>
+  <rect x="12" y="8" width="1" height="1" fill="#231912"/>
+  <rect x="3" y="9" width="1" height="2" fill="#231912"/>
+  <rect x="12" y="9" width="1" height="2" fill="#231912"/>
+  <rect x="2" y="11" width="1" height="2" fill="#231912"/>
+  <rect x="11" y="11" width="1" height="1" fill="#231912"/>
+  <rect x="10" y="12" width="1" height="1" fill="#231912"/>
+  <rect x="3" y="13" width="2" height="1" fill="#231912"/>
+  <rect x="8" y="13" width="2" height="1" fill="#231912"/>
+  <rect x="4" y="14" width="5" height="1" fill="#231912"/>
+  <!-- Yam base midtone (#c46a41) -->
+  <rect x="8" y="6" width="3" height="1" fill="#c46a41"/>
+  <rect x="6" y="7" width="6" height="1" fill="#c46a41"/>
+  <rect x="5" y="8" width="7" height="1" fill="#c46a41"/>
+  <rect x="4" y="9" width="8" height="2" fill="#c46a41"/>
+  <rect x="3" y="11" width="8" height="2" fill="#c46a41"/>
+  <rect x="5" y="13" width="3" height="1" fill="#c46a41"/>
+  <!-- Warm russet shading (#b05632) -->
+  <rect x="7" y="8" width="5" height="1" fill="#b05632"/>
+  <rect x="6" y="9" width="5" height="1" fill="#b05632"/>
+  <rect x="5" y="10" width="5" height="1" fill="#b05632"/>
+  <rect x="4" y="11" width="4" height="1" fill="#b05632"/>
+  <rect x="4" y="12" width="3" height="1" fill="#b05632"/>
+  <!-- Deep belly shadow (#873e26) -->
+  <rect x="11" y="9" width="1" height="1" fill="#873e26"/>
+  <rect x="10" y="10" width="2" height="1" fill="#873e26"/>
+  <rect x="8" y="11" width="3" height="1" fill="#873e26"/>
+  <rect x="6" y="12" width="4" height="1" fill="#873e26"/>
+  <rect x="5" y="13" width="3" height="1" fill="#873e26"/>
+  <!-- Apricot top highlight (#e39c6d) -->
+  <rect x="8" y="6" width="3" height="1" fill="#e39c6d"/>
+  <rect x="6" y="7" width="2" height="1" fill="#e39c6d"/>
+  <rect x="5" y="8" width="2" height="1" fill="#e39c6d"/>
+  <rect x="4" y="9" width="2" height="1" fill="#e39c6d"/>
+  <rect x="4" y="10" width="1" height="1" fill="#e39c6d"/>
+  <!-- Crisp specular pixel (#f1c59f) -->
+  <rect x="8" y="6" width="2" height="1" fill="#f1c59f"/>
+  <rect x="6" y="7" width="1" height="1" fill="#f1c59f"/>
+  <!-- Yam skin dimples / creases (#692e1c) -->
+  <rect x="9" y="8" width="1" height="1" fill="#692e1c"/>
+  <rect x="6" y="11" width="1" height="1" fill="#692e1c"/>
 </svg>
