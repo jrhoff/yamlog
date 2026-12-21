@@ -458,6 +458,7 @@ function createEmptyExercise(defaults) {
     sets: 3,
     reps: 8,
     starting_weight: 45,
+    assisted: false,
     rest_seconds: defaults?.rest_seconds ?? 120,
     progression: parseDeltaSpec(defaults?.progression ?? 5),
     failure_reset: parseDeltaSpec(defaults?.failure_reset ?? '10%')
@@ -489,6 +490,7 @@ function openBuilder(existingProgram = null) {
           sets: ex.sets,
           reps: ex.reps,
           starting_weight: ex.current_weight ?? ex.starting_weight,
+          assisted: Boolean(ex.assisted),
           rest_seconds: ex.rest_seconds,
           progression: parseDeltaSpec(ex.progression ?? existingProgram.defaults?.progression),
           failure_reset: parseDeltaSpec(ex.failure_reset ?? existingProgram.defaults?.failure_reset)
@@ -595,6 +597,10 @@ function renderBuilder() {
                 </div>
               </div>
             </div>
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted); cursor:pointer;">
+              <input type="checkbox" ${ex.assisted ? 'checked' : ''} data-b="ex-assisted" data-d="${dIdx}" data-e="${eIdx}" />
+              Assisted exercise (less weight = harder)
+            </label>
           </div>
         `
         )
@@ -767,6 +773,13 @@ function renderBuilder() {
     });
   });
 
+  mainEl.querySelectorAll('[data-b="ex-assisted"]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      builderDraft.days[Number(chk.dataset.d)].exercises[Number(chk.dataset.e)].assisted =
+        chk.checked;
+    });
+  });
+
   document.getElementById('btn-builder-add-day').addEventListener('click', () => {
     builderDraft.days.push({
       name: `Day ${builderDraft.days.length + 1}`,
@@ -796,6 +809,7 @@ function renderBuilder() {
             sets: ex.sets,
             reps: ex.reps,
             starting_weight: ex.starting_weight,
+            assisted: Boolean(ex.assisted),
             rest_seconds: ex.rest_seconds,
             progression: deltaObjToConfig(ex.progression),
             failure_reset: deltaObjToConfig(ex.failure_reset)
@@ -892,10 +906,10 @@ function renderActiveWorkout() {
         <section class="card exercise-card">
           <div class="exercise-head">
             <div>
-              <h3 class="exercise-name">${escapeHtml(ex.name)}${statusPill}</h3>
+              <h3 class="exercise-name">${escapeHtml(ex.name)}${ex.assisted ? ' <span class="badge">Assisted</span>' : ''}${statusPill}</h3>
               <p class="exercise-sub">
                 ${ex.targetSets} × ${ex.reps} • Rest ${ex.rest_seconds}s •
-                +${formatDeltaSpec(ex.progression)} / -${formatDeltaSpec(ex.failure_reset)}
+                ${ex.assisted ? `-${formatDeltaSpec(ex.progression)} / +${formatDeltaSpec(ex.failure_reset)}` : `+${formatDeltaSpec(ex.progression)} / -${formatDeltaSpec(ex.failure_reset)}`}
               </p>
             </div>
             <div class="exercise-head-right">

@@ -203,6 +203,9 @@ export function programToYAML(prog) {
       lines.push(`        sets: ${Number(ex.sets) || 3}`);
       lines.push(`        reps: ${Number(ex.reps) || 5}`);
       lines.push(`        starting_weight: ${Number(ex.current_weight ?? ex.starting_weight ?? 45)}`);
+      if (ex.assisted) {
+        lines.push(`        assisted: true`);
+      }
       if (ex.progression !== undefined && ex.progression !== prog.defaults?.progression) {
         lines.push(`        progression: ${yamlDelta(ex.progression)}`);
       }

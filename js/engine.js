@@ -43,26 +43,30 @@ export function isDeloadWeek(weekNumber, deloadConfig) {
 
 export function computeNextWorkingWeight(currentWeight, allPassed, exercise, program) {
   const inc = program.rounding_lbs || 2.5;
+  const assisted = Boolean(exercise.assisted);
   const spec = allPassed
     ? parseDeltaSpec(exercise.progression ?? program.defaults.progression, { type: 'static', value: 5 })
     : parseDeltaSpec(exercise.failure_reset ?? program.defaults.failure_reset, { type: 'percent', value: 10 });
 
+  // For normal exercises: pass increases weight, fail decreases weight.
+  // For assisted exercises: pass decreases assistance weight, fail increases assistance weight.
+  const shouldIncrease = assisted ? !allPassed : allPassed;
+
   let rawNext;
   if (spec.type === 'percent') {
     const delta = currentWeight * (spec.value / 100);
-    rawNext = allPassed ? currentWeight + delta : currentWeight - delta;
+    rawNext = shouldIncrease ? currentWeight + delta : currentWeight - delta;
   } else {
-    rawNext = allPassed ? currentWeight + spec.value : currentWeight - spec.value;
+    rawNext = shouldIncrease ? currentWeight + spec.value : currentWeight - spec.value;
   }
 
   let next = roundToIncrement(rawNext, inc);
 
-  // If a small percentage increase rounded back to the same weight, bump by 1 increment
-  if (allPassed && spec.value > 0 && next <= currentWeight) {
+  // If a small percentage change rounded back to the same weight, move by 1 increment
+  if (shouldIncrease && spec.value > 0 && next <= currentWeight) {
     next = roundToIncrement(currentWeight + inc, inc);
   }
-  // If a small percentage decrease rounded back to the same weight, drop by 1 increment
-  if (!allPassed && spec.value > 0 && next >= currentWeight && currentWeight > 0) {
+  if (!shouldIncrease && spec.value > 0 && next >= currentWeight && currentWeight > 0) {
     next = roundToIncrement(Math.max(0, currentWeight - inc), inc);
   }
 
@@ -111,6 +115,7 @@ export function validateAndNormalizeProgram(raw) {
           reps: Math.max(1, Number(ex.reps ?? 5)),
           starting_weight: startWeight,
           current_weight: startWeight,
+          assisted: Boolean(ex.assisted),
           progression: ex.progression ?? defaults.progression,
           failure_reset: ex.failure_reset ?? defaults.failure_reset,
           rest_seconds: Number(ex.rest_seconds ?? defaults.rest_seconds)
@@ -152,9 +157,12 @@ export function buildSessionPlan(program, dayIndex) {
     deloadPercent: program.deload?.weight_percent ?? 60,
     roundingLbs: program.rounding_lbs,
     exercises: day.exercises.map((ex) => {
-      const targetWeight = deload
-        ? roundToIncrement(ex.current_weight * weightPct, program.rounding_lbs)
-        : ex.current_weight;
+      let targetWeight = ex.current_weight;
+      if (deload) {
+        targetWeight = ex.assisted
+          ? roundToIncrement(ex.current_weight * (2 - weightPct), program.rounding_lbs)
+          : roundToIncrement(ex.current_weight * weightPct, program.rounding_lbs);
+      }
       const targetSets = deload
         ? Math.max(1, Math.ceil(ex.sets * setsMult))
         : ex.sets;
@@ -195,6 +203,7 @@ export function exportTidyCSV(sessions) {
     'is_deload',
     'day_name',
     'exercise_name',
+    'is_assisted',
     'set_number',
     'working_weight_lbs',
     'target_weight_lbs',
@@ -218,6 +227,7 @@ export function exportTidyCSV(sessions) {
           s.isDeload ? 'true' : 'false',
           s.dayName,
           ex.name,
+          ex.assisted ? 'true' : 'false',
           set.setNumber,
           ex.workingWeight,
           set.targetWeight,
