@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>YamLog — Gym Tracker</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icon.svg" alt="" class="brand-icon" />
+        <div>
+          <h1>YamLog</h1>
+          <p class="subtitle">YAML Gym Tracker</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-open-import" class="btn btn-primary btn-sm">+ Import YAML</button>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content"></main>
+
+    <!-- Sticky Rest Timer Bar (hidden unless active) -->
+    <div id="rest-timer-bar" class="rest-timer-bar hidden" role="status" aria-live="polite">
+      <div class="timer-progress-track">
+        <div id="timer-progress-fill" class="timer-progress-fill"></div>
+      </div>
+      <div class="timer-body">
+        <div class="timer-info">
+          <span class="timer-label">REST</span>
+          <span id="timer-display" class="timer-display">02:00</span>
+        </div>
+        <div class="timer-controls">
+          <button id="btn-timer-minus" class="btn btn-ghost btn-xs">-15s</button>
+          <button id="btn-timer-plus" class="btn btn-ghost btn-xs">+30s</button>
+          <button id="btn-timer-skip" class="btn btn-danger-soft btn-xs">Skip</button>
+        </div>
+      </div>
+    </div>
+
+    <nav id="bottom-nav" class="bottom-nav" aria-label="Primary">
+      <button class="nav-btn active" data-tab="programs">
+        <span class="nav-icon">🏋️</span>
+        <span>Programs</span>
+      </button>
+      <button class="nav-btn" data-tab="progress">
+        <span class="nav-icon">📈</span>
+        <span>Progress</span>
+      </button>
+      <button class="nav-btn" data-tab="history">
+        <span class="nav-icon">📊</span>
+        <span>History</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- YAML Import Modal -->
+  <div id="import-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="import-modal-title">Import Workout Config (YAML)</h2>
+        <button id="btn-close-import" class="icon-btn" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="sample-row">
+          <button id="btn-sample-ul" class="btn btn-secondary btn-xs">Sample: Upper / Lower</button>
+          <button id="btn-sample-fb" class="btn btn-secondary btn-xs">Sample: 3-Day Full Body</button>
+          <button id="btn-download-template" class="btn btn-ghost btn-xs">Download .yaml</button>
+        </div>
+
+        <label class="file-drop" for="yaml-file-input">
+          <input type="file" id="yaml-file-input" accept=".yaml,.yml,.txt" />
+          <span>Choose a <strong>.yaml</strong> file or paste below</span>
+        </label>
+
+        <textarea id="yaml-textarea" class="yaml-editor" rows="12" spellcheck="false" placeholder="Paste your workout YAML here..."></textarea>
+        <div id="import-error" class="error-box hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-import" class="btn btn-ghost">Cancel</button>
+        <button id="btn-confirm-import" class="btn btn-primary">Import Program</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

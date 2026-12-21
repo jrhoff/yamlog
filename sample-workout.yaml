@@ -1,0 +1,73 @@
+# YamLog Workout Program Config (YAML)
+name: "Upper / Lower Strength"
+units: "lbs"
+duration_weeks: 12          # Total schedule length (e.g. 12 weeks = 3 months)
+rounding_lbs: 2.5           # Round calculated weights to nearest 2.5 or 5 lbs
+
+# Defaults applied to any exercise unless overridden below
+defaults:
+  progression: "2.5%"       # On all sets passed: percentage ("2.5%") or static lbs (5)
+  failure_reset: "10%"      # On any set failed: percentage ("10%") or static lbs (10)
+  rest_seconds: 120         # Default rest timer between sets
+
+deload:
+  every_weeks: 4            # Trigger a deload week every 4th week (Week 4, 8, 12)
+  weight_percent: 60        # Use 60% of current working weight during deload
+  sets_multiplier: 0.67     # Optional: reduce sets during deload (rounded up)
+
+days:
+  - name: "Upper A"
+    exercises:
+      - name: "Barbell Bench Press"
+        sets: 4
+        reps: 5
+        starting_weight: 135
+        progression: 5          # Static +5 lbs on success
+        failure_reset: "10%"    # -10% on failure
+        rest_seconds: 150
+      - name: "Barbell Row"
+        sets: 4
+        reps: 6
+        starting_weight: 115
+        progression: "2.5%"
+        rest_seconds: 120
+      - name: "Overhead Press"
+        sets: 3
+        reps: 8
+        starting_weight: 75
+        progression: 2.5
+        rest_seconds: 120
+      - name: "Lat Pulldown"
+        sets: 3
+        reps: 10
+        starting_weight: 100
+        progression: 5
+        rest_seconds: 90
+
+  - name: "Lower A"
+    exercises:
+      - name: "Back Squat"
+        sets: 4
+        reps: 5
+        starting_weight: 185
+        progression: 5
+        failure_reset: "10%"
+        rest_seconds: 180
+      - name: "Romanian Deadlift"
+        sets: 3
+        reps: 8
+        starting_weight: 155
+        progression: "5%"
+        rest_seconds: 150
+      - name: "Bulgarian Split Squat"
+        sets: 3
+        reps: 10
+        starting_weight: 40
+        progression: 5
+        rest_seconds: 90
+      - name: "Standing Calf Raise"
+        sets: 3
+        reps: 15
+        starting_weight: 90
+        progression: 5
+        rest_seconds: 60
