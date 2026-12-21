@@ -5,10 +5,10 @@ This document captures key design decisions, state schemas, and invariants so fu
 ## Core Principles
 
 1. **Zero Build Step & Zero External Dependencies:** Pure HTML, CSS, and ES Modules JS. Do not introduce npm/bundlers or external CDN scripts unless explicitly requested—this guarantees instant offline loading in the gym and trivial GitHub Pages hosting.
-2. **Offline-First PWA:** All app assets are cached by `sw.js`, and all user data lives in `localStorage` under `yamlog_state_v1`.
+2. **Offline-First PWA:** All app assets are cached by `sw.js`, and all user data lives in `localStorage` under `yamlog_state_v2`.
 3. **Mobile-First Ergonomics:** Large tap targets, dark high-contrast surfaces, collapsible builder sections, and minimal typing required mid-workout.
 
-## State Schema (`localStorage` key: `yamlog_state_v1`)
+## State Schema (`localStorage` key: `yamlog_state_v2`)
 
 ```json
 {
@@ -41,10 +41,14 @@ This document captures key design decisions, state schemas, and invariants so fu
   - **Deload:** increases assistance weight (`current_weight * (2 - weightPct)`).
 - **Invariant:** `reps` progression is **never** inverted by `assisted: true` (more reps is always harder).
 
-### 4. Progression & Rounding (`js/engine.js`)
-- `parseDeltaSpec` supports three unit types: `'static'` (`lbs`), `'percent'` (`%`), and `'reps'` (`"1 rep"`, `"2 reps"`).
-- All calculated weights round to `program.rounding_lbs` (`2.5` or `5`). If a small percentage change rounds back to the same weight, `computeNextWorkingWeight` nudges it by one `rounding_lbs` increment so progression doesn't stall.
-- **Current behavior:** Next week's target is calculated from `day.exercises[idx].current_weight` (the scheduled target), while History, Progress charts, and Tidy CSV record the user's `actualWeight` per set.
+### 4. Progression Strategy & Rounding (`js/progression.js`, `js/engine.js`)
+- `PROGRESSION_MODELS` in `js/progression.js` defines the pluggable strategy registry from `docs/PROGRESSION.md`:
+  - Implemented: `none` ("No Progression"), `linear` (strike-based deload), `double` (rep range climb → weight bump).
+  - Planned stubs (pass-through): `dynamic_double`, `triple`, `autoregulated_rir`, `wave_loading`.
+- `defaults.progression_model` sets the program default; each exercise can inherit it or override `ex.progression.model`, and persists per-exercise parameters in `ex.progression` and runtime state in `ex.progression_state` (`consecutive_failures`, `last_actual_reps`, etc.).
+- Weight increments support both static `lbs` (e.g. `5`) and percentage strings (e.g. `"2.5%"`), rounded to `program.rounding_lbs` with a one-increment nudge safeguard so small percentages never stall at the same weight.
+- For `double` progression in the active workout, users enter `actualReps` directly: `>= max_reps` highlights green (`status: 'pass'`), `min_reps..max_reps-1` marks in-range (`status: 'climb'`), and `< min_reps` marks underperforming (`status: 'fail'`).
+- **Current behavior:** Next session's target weight is calculated from `day.exercises[idx].current_weight` (the scheduled target), while History, Progress charts, and Tidy CSV record the user's `actualWeight` per set.
 
 ### 5. Resumable In-Progress Workouts (`js/app.js`)
 - `persistActiveSessionIfStarted()` saves `activeSession` to `state.inProgress[programId]` as soon as any set is marked `pass`/`fail` or any weight/rep input is edited.
@@ -52,4 +56,4 @@ This document captures key design decisions, state schemas, and invariants so fu
 
 ### 6. Tidy CSV Contract (`js/engine.js`)
 - `exportTidyCSV` outputs long/tidy format (one row per set) intended for `pandas` / DuckDB analysis.
-- Keep column names stable (`session_id, date_iso, program_id, program_name, week, is_deload, day_name, exercise_name, is_assisted, set_number, working_weight_lbs, target_weight_lbs, actual_weight_lbs, target_reps, actual_reps, status, rest_seconds`); append new columns at the end if needed.
+- Keep column names stable (`session_id, date_iso, program_id, program_name, week, is_deload, day_name, exercise_name, is_assisted, set_number, working_weight_lbs, target_weight_lbs, actual_weight_lbs, target_reps, actual_reps, status, rest_seconds, progression_model, min_reps, max_reps, consecutive_failures`); append new columns at the end if needed.

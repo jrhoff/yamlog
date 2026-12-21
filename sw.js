@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yamlog-v2';
+const CACHE_NAME = 'yamlog-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './manifest.webmanifest',
   './icon.svg',
   './js/yaml.js',
+  './js/progression.js',
   './js/engine.js',
   './js/storage.js',
   './js/app.js'
