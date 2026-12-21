@@ -259,6 +259,96 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+// Plate calculator state
+const PLATE_SIZES = [45, 35, 25, 10, 5, 2.5];
+let plateBarWeight = 45;
+let platePerSide = [];
+let plateApplyCallback = null;
+
+const plateModal = document.getElementById('plate-modal');
+const plateTotalVal = document.getElementById('plate-total-val');
+const plateTotalSub = document.getElementById('plate-total-sub');
+const plateSleeve = document.getElementById('plate-sleeve');
+
+function computeGreedyPlates(totalWeight, barWeight) {
+  let rem = Math.max(0, (totalWeight - barWeight) / 2);
+  const res = [];
+  for (const p of PLATE_SIZES) {
+    while (rem >= p - 0.001) {
+      res.push(p);
+      rem -= p;
+    }
+  }
+  return res;
+}
+
+function renderPlateModal() {
+  const perSideSum = platePerSide.reduce((a, b) => a + b, 0);
+  const total = Math.round((plateBarWeight + perSideSum * 2) * 100) / 100;
+  plateTotalVal.textContent = `${total} lbs`;
+  plateTotalSub.textContent = `Bar: ${plateBarWeight} lbs • Per side: ${perSideSum} lbs`;
+
+  document.querySelectorAll('.plate-bar-btn').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.bar) === plateBarWeight);
+  });
+
+  if (platePerSide.length === 0) {
+    plateSleeve.innerHTML = `<span style="font-size:0.78rem; color:var(--text-muted);">Tap plates below to add pairs (1 per side)</span>`;
+  } else {
+    plateSleeve.innerHTML = platePerSide
+      .map(
+        (p, idx) =>
+          `<button class="plate-chip" type="button" data-rm-plate="${idx}" title="Click to remove">${p} lb ×</button>`
+      )
+      .join('');
+    plateSleeve.querySelectorAll('[data-rm-plate]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        platePerSide.splice(Number(btn.dataset.rmPlate), 1);
+        renderPlateModal();
+      });
+    });
+  }
+}
+
+function openPlateCalculator(currentWeight, onApply) {
+  const w = Number(currentWeight) || 0;
+  plateBarWeight = w >= 45 || w === 0 ? 45 : 0;
+  platePerSide = computeGreedyPlates(w, plateBarWeight);
+  plateApplyCallback = onApply;
+  renderPlateModal();
+  plateModal.classList.remove('hidden');
+}
+
+function closePlateCalculator() {
+  plateModal.classList.add('hidden');
+  plateApplyCallback = null;
+}
+
+document.getElementById('btn-close-plate').addEventListener('click', closePlateCalculator);
+document.getElementById('btn-plate-clear').addEventListener('click', () => {
+  platePerSide = [];
+  renderPlateModal();
+});
+document.getElementById('btn-plate-apply').addEventListener('click', () => {
+  const perSideSum = platePerSide.reduce((a, b) => a + b, 0);
+  const total = Math.round((plateBarWeight + perSideSum * 2) * 100) / 100;
+  if (plateApplyCallback) plateApplyCallback(total);
+  closePlateCalculator();
+});
+document.querySelectorAll('.plate-bar-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    plateBarWeight = Number(btn.dataset.bar);
+    renderPlateModal();
+  });
+});
+document.querySelectorAll('.plate-add-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    platePerSide.push(Number(btn.dataset.plate));
+    platePerSide.sort((a, b) => b - a);
+    renderPlateModal();
+  });
+});
+
 function render() {
   navBtns.forEach((b) => {
     b.classList.toggle('active', !activeSession && !builderDraft && b.dataset.tab === currentTab);
@@ -574,11 +664,12 @@ function renderBuilder() {
                   ? `<span class="collapsed-summary">${ex.sets}×${ex.reps} @ ${ex.starting_weight} lbs</span>`
                   : ''
               }
-              ${
-                day.exercises.length > 1
-                  ? `<button class="btn btn-danger-soft btn-xs" data-b="rm-ex" data-d="${dIdx}" data-e="${eIdx}" title="Remove exercise">✕</button>`
-                  : ''
-              }
+              <div class="mini-action-group">
+                ${eIdx > 0 ? `<button class="mini-btn" type="button" data-b="move-ex" data-dir="-1" data-d="${dIdx}" data-e="${eIdx}" title="Move up">↑</button>` : ''}
+                ${eIdx < day.exercises.length - 1 ? `<button class="mini-btn" type="button" data-b="move-ex" data-dir="1" data-d="${dIdx}" data-e="${eIdx}" title="Move down">↓</button>` : ''}
+                <button class="mini-btn" type="button" data-b="dup-ex" data-d="${dIdx}" data-e="${eIdx}" title="Duplicate exercise">⧉</button>
+                ${day.exercises.length > 1 ? `<button class="mini-btn danger" type="button" data-b="rm-ex" data-d="${dIdx}" data-e="${eIdx}" title="Remove exercise">✕</button>` : ''}
+              </div>
             </div>
             ${
               ex.collapsed
@@ -597,8 +688,11 @@ function renderBuilder() {
               </div>
               <div class="field">
                 <label>${isEditing ? 'Weight (lbs)' : 'Start (lbs)'}</label>
-                <input class="text-input" type="number" step="0.5" min="0" value="${ex.starting_weight}"
-                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="starting_weight" />
+                <div class="weight-with-plate">
+                  <input class="text-input" type="number" step="0.5" min="0" value="${ex.starting_weight}"
+                         data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="starting_weight" />
+                  <button class="plate-trigger-btn" type="button" data-b="ex-plate" data-d="${dIdx}" data-e="${eIdx}" title="Plate calculator">🏋</button>
+                </div>
               </div>
             </div>
             <div class="form-grid-3">
@@ -656,11 +750,12 @@ function renderBuilder() {
                 ? `<span class="collapsed-summary">${day.exercises.length} ${day.exercises.length === 1 ? 'exercise' : 'exercises'}</span>`
                 : ''
             }
-            ${
-              d.days.length > 1
-                ? `<button class="btn btn-danger-soft btn-xs" data-b="rm-day" data-d="${dIdx}">Remove</button>`
-                : ''
-            }
+            <div class="mini-action-group">
+              ${dIdx > 0 ? `<button class="mini-btn" type="button" data-b="move-day" data-dir="-1" data-d="${dIdx}" title="Move day up">↑</button>` : ''}
+              ${dIdx < d.days.length - 1 ? `<button class="mini-btn" type="button" data-b="move-day" data-dir="1" data-d="${dIdx}" title="Move day down">↓</button>` : ''}
+              <button class="mini-btn" type="button" data-b="dup-day" data-d="${dIdx}" title="Duplicate day">⧉</button>
+              ${d.days.length > 1 ? `<button class="mini-btn danger" type="button" data-b="rm-day" data-d="${dIdx}" title="Remove day">✕</button>` : ''}
+            </div>
           </div>
           ${exHtml}
           ${
@@ -776,6 +871,58 @@ function renderBuilder() {
   mainEl.querySelectorAll('[data-b="day-name"]').forEach((inp) => {
     inp.addEventListener('input', () => {
       builderDraft.days[Number(inp.dataset.d)].name = inp.value;
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="move-day"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.d);
+      const j = i + Number(btn.dataset.dir);
+      if (j < 0 || j >= builderDraft.days.length) return;
+      [builderDraft.days[i], builderDraft.days[j]] = [builderDraft.days[j], builderDraft.days[i]];
+      renderBuilder();
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="dup-day"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.d);
+      const copy = structuredClone(builderDraft.days[i]);
+      copy.name = `${copy.name} (Copy)`;
+      builderDraft.days.splice(i + 1, 0, copy);
+      renderBuilder();
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="move-ex"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const list = builderDraft.days[Number(btn.dataset.d)].exercises;
+      const i = Number(btn.dataset.e);
+      const j = i + Number(btn.dataset.dir);
+      if (j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      renderBuilder();
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="dup-ex"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const list = builderDraft.days[Number(btn.dataset.d)].exercises;
+      const i = Number(btn.dataset.e);
+      const copy = structuredClone(list[i]);
+      copy.collapsed = false;
+      list.splice(i + 1, 0, copy);
+      renderBuilder();
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="ex-plate"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ex = builderDraft.days[Number(btn.dataset.d)].exercises[Number(btn.dataset.e)];
+      openPlateCalculator(ex.starting_weight, (newWeight) => {
+        ex.starting_weight = newWeight;
+        renderBuilder();
+      });
     });
   });
 
@@ -949,8 +1096,11 @@ function renderActiveWorkout() {
               <span class="set-num">Set ${set.setNumber}</span>
               <div class="set-input-wrap">
                 <label>Weight (lbs)</label>
-                <input class="set-input" type="number" step="0.5" value="${set.actualWeight}"
-                       data-ex="${exIdx}" data-set="${setIdx}" data-field="actualWeight" />
+                <div class="weight-with-plate">
+                  <input class="set-input" type="number" step="0.5" value="${set.actualWeight}"
+                         data-ex="${exIdx}" data-set="${setIdx}" data-field="actualWeight" />
+                  <button class="plate-trigger-btn" type="button" data-action="set-plate" data-ex="${exIdx}" data-set="${setIdx}" title="Plate calculator">🏋</button>
+                </div>
               </div>
               <div class="set-input-wrap">
                 <label>Reps</label>
@@ -1053,6 +1203,19 @@ function renderActiveWorkout() {
         activeSession.exercises[exIdx].loggedSets[setIdx][field] = val;
         persistActiveSessionIfStarted();
       }
+    });
+  });
+
+  mainEl.querySelectorAll('[data-action="set-plate"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const exIdx = Number(btn.dataset.ex);
+      const setIdx = Number(btn.dataset.set);
+      const set = activeSession.exercises[exIdx].loggedSets[setIdx];
+      openPlateCalculator(set.actualWeight, (newWeight) => {
+        set.actualWeight = newWeight;
+        persistActiveSessionIfStarted();
+        renderActiveWorkout();
+      });
     });
   });
 

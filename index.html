@@ -92,6 +92,45 @@
     </div>
   </div>
 
+  <!-- Plate Calculator Modal -->
+  <div id="plate-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="plate-modal-title">
+    <div class="modal-card" style="max-width:440px;">
+      <div class="modal-header">
+        <h2 id="plate-modal-title">Plate Calculator</h2>
+        <button id="btn-close-plate" class="icon-btn" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="plate-total-box">
+          <span class="plate-total-val" id="plate-total-val">45 lbs</span>
+          <span class="plate-total-sub" id="plate-total-sub">Bar: 45 lbs • Per side: 0 lbs</span>
+        </div>
+
+        <div class="plate-bar-row">
+          <span style="font-size:0.74rem; color:var(--text-muted); font-weight:600;">BAR:</span>
+          <button class="btn btn-xs btn-secondary plate-bar-btn" data-bar="45">45 lb</button>
+          <button class="btn btn-xs btn-secondary plate-bar-btn" data-bar="35">35 lb</button>
+          <button class="btn btn-xs btn-secondary plate-bar-btn" data-bar="25">25 lb</button>
+          <button class="btn btn-xs btn-secondary plate-bar-btn" data-bar="0">0 lb</button>
+        </div>
+
+        <div id="plate-sleeve" class="plate-sleeve" aria-label="Loaded plates per side"></div>
+
+        <div class="plate-grid">
+          <button class="plate-add-btn" data-plate="45">+ 45</button>
+          <button class="plate-add-btn" data-plate="35">+ 35</button>
+          <button class="plate-add-btn" data-plate="25">+ 25</button>
+          <button class="plate-add-btn" data-plate="10">+ 10</button>
+          <button class="plate-add-btn" data-plate="5">+ 5</button>
+          <button class="plate-add-btn" data-plate="2.5">+ 2.5</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-plate-clear" class="btn btn-ghost btn-sm">Clear Plates</button>
+        <button id="btn-plate-apply" class="btn btn-primary btn-sm">Apply Weight</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast notification -->
   <div id="toast" class="toast hidden"></div>
 
