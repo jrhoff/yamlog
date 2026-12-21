@@ -1,10 +1,11 @@
-import { parseYAML } from './yaml.js';
+import { parseYAML, programToYAML } from './yaml.js';
 import {
   validateAndNormalizeProgram,
   buildSessionPlan,
   computeNextWorkingWeight,
   isDeloadWeek,
   formatDeltaSpec,
+  parseDeltaSpec,
   exportTidyCSV
 } from './engine.js';
 import { loadState, saveState, exportStateJSON, importStateJSON } from './storage.js';
@@ -100,6 +101,7 @@ days:
 let state = loadState();
 let currentTab = 'programs';
 let activeSession = null;
+let builderDraft = null; // null or { editingId: string|null, ...draftFields }
 let progressFilterProgram = 'all';
 let progressFilterExercise = '';
 
@@ -259,10 +261,12 @@ function escapeHtml(str) {
 
 function render() {
   navBtns.forEach((b) => {
-    b.classList.toggle('active', !activeSession && b.dataset.tab === currentTab);
+    b.classList.toggle('active', !activeSession && !builderDraft && b.dataset.tab === currentTab);
   });
 
-  if (activeSession) {
+  if (builderDraft) {
+    renderBuilder();
+  } else if (activeSession) {
     renderActiveWorkout();
   } else if (currentTab === 'programs') {
     renderPrograms();
@@ -278,13 +282,15 @@ function renderPrograms() {
     mainEl.innerHTML = `
       <div class="card empty-state">
         <h2>No workout programs yet</h2>
-        <p>Import a YAML workout config to define your schedule, progression rates, failure resets, and automatic deload weeks.</p>
+        <p>Build a custom workout right here, or import a YAML config to define your schedule, progression rates, failure resets, and automatic deload weeks.</p>
         <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-          <button id="empty-import-btn" class="btn btn-primary">+ Import YAML Config</button>
-          <button id="empty-quick-sample" class="btn btn-secondary">Load Sample Program</button>
+          <button id="empty-builder-btn" class="btn btn-primary">+ Create Program</button>
+          <button id="empty-import-btn" class="btn btn-secondary">Import YAML</button>
+          <button id="empty-quick-sample" class="btn btn-ghost">Load Sample</button>
         </div>
       </div>
     `;
+    document.getElementById('empty-builder-btn').addEventListener('click', () => openBuilder(null));
     document.getElementById('empty-import-btn').addEventListener('click', openImportModal);
     document.getElementById('empty-quick-sample').addEventListener('click', () => {
       const prog = validateAndNormalizeProgram(parseYAML(SAMPLE_UPPER_LOWER));
@@ -332,7 +338,11 @@ function renderPrograms() {
                 ${inProg ? `<span class="badge badge-pass">▶ In Progress: ${escapeHtml(inProg.dayName)} (${inProgLogged}/${inProgTotal})</span>` : ''}
               </div>
             </div>
-            <button class="btn btn-ghost btn-xs" data-action="delete-prog" data-prog="${prog.id}" title="Delete program">Delete</button>
+            <div style="display:flex; gap:4px; align-items:center;">
+              <button class="btn btn-ghost btn-xs" data-action="edit-prog" data-prog="${prog.id}" title="Edit program">Edit</button>
+              <button class="btn btn-ghost btn-xs" data-action="export-yaml" data-prog="${prog.id}" title="Download YAML">YAML</button>
+              <button class="btn btn-ghost btn-xs" data-action="delete-prog" data-prog="${prog.id}" title="Delete program">Delete</button>
+            </div>
           </div>
 
           <div class="day-pills">${dayButtons}</div>
@@ -413,6 +423,23 @@ function renderPrograms() {
     });
   });
 
+  mainEl.querySelectorAll('[data-action="edit-prog"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const prog = state.programs.find((p) => p.id === btn.dataset.prog);
+      if (prog) openBuilder(prog);
+    });
+  });
+
+  mainEl.querySelectorAll('[data-action="export-yaml"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const prog = state.programs.find((p) => p.id === btn.dataset.prog);
+      if (!prog) return;
+      const slug = prog.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workout';
+      downloadFile(`${slug}.yaml`, programToYAML(prog), 'text/yaml;charset=utf-8');
+      showToast(`Exported ${slug}.yaml`);
+    });
+  });
+
   mainEl.querySelectorAll('[data-action="delete-prog"]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const prog = state.programs.find((p) => p.id === btn.dataset.prog);
@@ -422,6 +449,387 @@ function renderPrograms() {
       showToast(`Removed "${prog.name}"`);
       render();
     });
+  });
+}
+
+function createEmptyExercise(defaults) {
+  return {
+    name: '',
+    sets: 3,
+    reps: 8,
+    starting_weight: 45,
+    rest_seconds: defaults?.rest_seconds ?? 120,
+    progression: parseDeltaSpec(defaults?.progression ?? 5),
+    failure_reset: parseDeltaSpec(defaults?.failure_reset ?? '10%')
+  };
+}
+
+function openBuilder(existingProgram = null) {
+  if (existingProgram) {
+    builderDraft = {
+      editingId: existingProgram.id,
+      name: existingProgram.name,
+      duration_weeks: existingProgram.duration_weeks,
+      rounding_lbs: existingProgram.rounding_lbs,
+      defaults: {
+        progression: parseDeltaSpec(existingProgram.defaults?.progression ?? '2.5%'),
+        failure_reset: parseDeltaSpec(existingProgram.defaults?.failure_reset ?? '10%'),
+        rest_seconds: Number(existingProgram.defaults?.rest_seconds ?? 120)
+      },
+      deload: {
+        every_weeks: Number(existingProgram.deload?.every_weeks ?? 4),
+        weight_percent: Number(existingProgram.deload?.weight_percent ?? 60),
+        sets_multiplier: Number(existingProgram.deload?.sets_multiplier ?? 0.67)
+      },
+      days: existingProgram.days.map((d) => ({
+        name: d.name,
+        exercises: d.exercises.map((ex) => ({
+          id: ex.id,
+          name: ex.name,
+          sets: ex.sets,
+          reps: ex.reps,
+          starting_weight: ex.current_weight ?? ex.starting_weight,
+          rest_seconds: ex.rest_seconds,
+          progression: parseDeltaSpec(ex.progression ?? existingProgram.defaults?.progression),
+          failure_reset: parseDeltaSpec(ex.failure_reset ?? existingProgram.defaults?.failure_reset)
+        }))
+      }))
+    };
+  } else {
+    const defaults = {
+      progression: { type: 'static', value: 5 },
+      failure_reset: { type: 'percent', value: 10 },
+      rest_seconds: 120
+    };
+    builderDraft = {
+      editingId: null,
+      name: '',
+      duration_weeks: 12,
+      rounding_lbs: 2.5,
+      defaults,
+      deload: {
+        every_weeks: 4,
+        weight_percent: 60,
+        sets_multiplier: 0.67
+      },
+      days: [
+        {
+          name: 'Day 1',
+          exercises: [createEmptyExercise(defaults)]
+        }
+      ]
+    };
+  }
+  activeSession = null;
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function deltaObjToConfig(obj) {
+  return obj.type === 'percent' ? `${obj.value}%` : Number(obj.value);
+}
+
+function renderBuilder() {
+  const d = builderDraft;
+  const isEditing = Boolean(d.editingId);
+
+  const daysHtml = d.days
+    .map((day, dIdx) => {
+      const exHtml = day.exercises
+        .map(
+          (ex, eIdx) => `
+          <div class="builder-ex-card">
+            <div class="builder-ex-head">
+              <input class="text-input" type="text" placeholder="Exercise name (e.g. Bench Press)"
+                     value="${escapeHtml(ex.name)}"
+                     data-b="ex-field" data-d="${dIdx}" data-e="${eIdx}" data-f="name" />
+              ${
+                day.exercises.length > 1
+                  ? `<button class="btn btn-danger-soft btn-xs" data-b="rm-ex" data-d="${dIdx}" data-e="${eIdx}" title="Remove exercise">✕</button>`
+                  : ''
+              }
+            </div>
+            <div class="form-grid-3">
+              <div class="field">
+                <label>Sets</label>
+                <input class="text-input" type="number" min="1" value="${ex.sets}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="sets" />
+              </div>
+              <div class="field">
+                <label>Reps</label>
+                <input class="text-input" type="number" min="1" value="${ex.reps}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="reps" />
+              </div>
+              <div class="field">
+                <label>${isEditing ? 'Weight (lbs)' : 'Start (lbs)'}</label>
+                <input class="text-input" type="number" step="0.5" min="0" value="${ex.starting_weight}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="starting_weight" />
+              </div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field">
+                <label>Rest (s)</label>
+                <input class="text-input" type="number" min="0" step="15" value="${ex.rest_seconds}"
+                       data-b="ex-num" data-d="${dIdx}" data-e="${eIdx}" data-f="rest_seconds" />
+              </div>
+              <div class="field">
+                <label>+ Progress</label>
+                <div class="delta-input-group">
+                  <input class="text-input" type="number" step="0.5" min="0" value="${ex.progression.value}"
+                         data-b="ex-delta-val" data-d="${dIdx}" data-e="${eIdx}" data-f="progression" />
+                  <button class="delta-unit-btn" type="button"
+                          data-b="ex-delta-unit" data-d="${dIdx}" data-e="${eIdx}" data-f="progression">
+                    ${ex.progression.type === 'percent' ? '%' : 'lbs'}
+                  </button>
+                </div>
+              </div>
+              <div class="field">
+                <label>- Reset</label>
+                <div class="delta-input-group">
+                  <input class="text-input" type="number" step="0.5" min="0" value="${ex.failure_reset.value}"
+                         data-b="ex-delta-val" data-d="${dIdx}" data-e="${eIdx}" data-f="failure_reset" />
+                  <button class="delta-unit-btn" type="button"
+                          data-b="ex-delta-unit" data-d="${dIdx}" data-e="${eIdx}" data-f="failure_reset">
+                    ${ex.failure_reset.type === 'percent' ? '%' : 'lbs'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+
+      return `
+        <section class="builder-day-card">
+          <div class="builder-day-head">
+            <input class="text-input" type="text" placeholder="Day name (e.g. Upper A)"
+                   value="${escapeHtml(day.name)}"
+                   data-b="day-name" data-d="${dIdx}" />
+            ${
+              d.days.length > 1
+                ? `<button class="btn btn-danger-soft btn-xs" data-b="rm-day" data-d="${dIdx}">Remove Day</button>`
+                : ''
+            }
+          </div>
+          ${exHtml}
+          <button class="btn btn-secondary btn-sm" type="button" data-b="add-ex" data-d="${dIdx}">+ Add Exercise</button>
+        </section>
+      `;
+    })
+    .join('');
+
+  mainEl.innerHTML = `
+    <div class="workout-topbar">
+      <div>
+        <h2 class="workout-title">${isEditing ? 'Edit Program' : 'New Workout Program'}</h2>
+        <p class="workout-sub">Build visually — exportable to YAML anytime</p>
+      </div>
+      <button id="btn-builder-cancel" class="btn btn-ghost btn-sm">Cancel</button>
+    </div>
+
+    <section class="card" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="field">
+        <label>Program Name</label>
+        <input id="b-name" class="text-input" type="text" placeholder="e.g. Push / Pull / Legs" value="${escapeHtml(d.name)}" />
+      </div>
+
+      <div class="form-grid-3">
+        <div class="field">
+          <label>Length (weeks)</label>
+          <input id="b-weeks" class="text-input" type="number" min="1" max="52" value="${d.duration_weeks}" />
+        </div>
+        <div class="field">
+          <label>Plate Rounding</label>
+          <select id="b-rounding" class="select-input">
+            <option value="2.5" ${Number(d.rounding_lbs) === 2.5 ? 'selected' : ''}>2.5 lbs</option>
+            <option value="5" ${Number(d.rounding_lbs) === 5 ? 'selected' : ''}>5 lbs</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Default Rest (s)</label>
+          <input id="b-rest" class="text-input" type="number" min="0" step="15" value="${d.defaults.rest_seconds}" />
+        </div>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label>Deload Every (weeks, 0=off)</label>
+          <input id="b-deload-weeks" class="text-input" type="number" min="0" max="16" value="${d.deload.every_weeks}" />
+        </div>
+        <div class="field">
+          <label>Deload Weight (%)</label>
+          <input id="b-deload-pct" class="text-input" type="number" min="20" max="100" step="5" value="${d.deload.weight_percent}" />
+        </div>
+      </div>
+    </section>
+
+    ${daysHtml}
+
+    <button id="btn-builder-add-day" class="btn btn-secondary" type="button">+ Add Workout Day</button>
+
+    <div id="builder-error" class="error-box hidden"></div>
+
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+      <button id="btn-builder-cancel-bottom" class="btn btn-ghost">Cancel</button>
+      <button id="btn-builder-save" class="btn btn-primary">${isEditing ? 'Save Changes' : 'Create Program'}</button>
+    </div>
+  `;
+
+  const closeBuilder = () => {
+    builderDraft = null;
+    render();
+  };
+
+  document.getElementById('btn-builder-cancel').addEventListener('click', closeBuilder);
+  document.getElementById('btn-builder-cancel-bottom').addEventListener('click', closeBuilder);
+
+  document.getElementById('b-name').addEventListener('input', (e) => {
+    builderDraft.name = e.target.value;
+  });
+  document.getElementById('b-weeks').addEventListener('change', (e) => {
+    builderDraft.duration_weeks = Math.max(1, Number(e.target.value) || 12);
+  });
+  document.getElementById('b-rounding').addEventListener('change', (e) => {
+    builderDraft.rounding_lbs = Number(e.target.value) || 2.5;
+  });
+  document.getElementById('b-rest').addEventListener('change', (e) => {
+    builderDraft.defaults.rest_seconds = Math.max(0, Number(e.target.value) || 120);
+  });
+  document.getElementById('b-deload-weeks').addEventListener('change', (e) => {
+    builderDraft.deload.every_weeks = Math.max(0, Number(e.target.value) || 0);
+  });
+  document.getElementById('b-deload-pct').addEventListener('change', (e) => {
+    builderDraft.deload.weight_percent = Math.max(20, Math.min(100, Number(e.target.value) || 60));
+  });
+
+  mainEl.querySelectorAll('[data-b="day-name"]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      builderDraft.days[Number(inp.dataset.d)].name = inp.value;
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="rm-day"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      builderDraft.days.splice(Number(btn.dataset.d), 1);
+      renderBuilder();
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="add-ex"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      builderDraft.days[Number(btn.dataset.d)].exercises.push(
+        createEmptyExercise(builderDraft.defaults)
+      );
+      renderBuilder();
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="rm-ex"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      builderDraft.days[Number(btn.dataset.d)].exercises.splice(Number(btn.dataset.e), 1);
+      renderBuilder();
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="ex-field"]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      builderDraft.days[Number(inp.dataset.d)].exercises[Number(inp.dataset.e)][inp.dataset.f] =
+        inp.value;
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="ex-num"]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const val = Number(inp.value);
+      if (!Number.isNaN(val)) {
+        builderDraft.days[Number(inp.dataset.d)].exercises[Number(inp.dataset.e)][inp.dataset.f] =
+          val;
+      }
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="ex-delta-val"]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const val = Math.max(0, Number(inp.value) || 0);
+      builderDraft.days[Number(inp.dataset.d)].exercises[Number(inp.dataset.e)][
+        inp.dataset.f
+      ].value = val;
+    });
+  });
+
+  mainEl.querySelectorAll('[data-b="ex-delta-unit"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const obj =
+        builderDraft.days[Number(btn.dataset.d)].exercises[Number(btn.dataset.e)][btn.dataset.f];
+      obj.type = obj.type === 'percent' ? 'static' : 'percent';
+      renderBuilder();
+    });
+  });
+
+  document.getElementById('btn-builder-add-day').addEventListener('click', () => {
+    builderDraft.days.push({
+      name: `Day ${builderDraft.days.length + 1}`,
+      exercises: [createEmptyExercise(builderDraft.defaults)]
+    });
+    renderBuilder();
+  });
+
+  document.getElementById('btn-builder-save').addEventListener('click', () => {
+    const errEl = document.getElementById('builder-error');
+    try {
+      const rawObj = {
+        name: builderDraft.name.trim(),
+        units: 'lbs',
+        duration_weeks: builderDraft.duration_weeks,
+        rounding_lbs: builderDraft.rounding_lbs,
+        defaults: {
+          progression: deltaObjToConfig(builderDraft.defaults.progression),
+          failure_reset: deltaObjToConfig(builderDraft.defaults.failure_reset),
+          rest_seconds: builderDraft.defaults.rest_seconds
+        },
+        deload: builderDraft.deload,
+        days: builderDraft.days.map((day, idx) => ({
+          name: day.name.trim() || `Day ${idx + 1}`,
+          exercises: day.exercises.map((ex) => ({
+            name: ex.name.trim(),
+            sets: ex.sets,
+            reps: ex.reps,
+            starting_weight: ex.starting_weight,
+            rest_seconds: ex.rest_seconds,
+            progression: deltaObjToConfig(ex.progression),
+            failure_reset: deltaObjToConfig(ex.failure_reset)
+          }))
+        }))
+      };
+
+      const normalized = validateAndNormalizeProgram(rawObj);
+
+      if (builderDraft.editingId) {
+        const idx = state.programs.findIndex((p) => p.id === builderDraft.editingId);
+        if (idx !== -1) {
+          const prev = state.programs[idx];
+          normalized.id = prev.id;
+          normalized.current_week = Math.min(prev.current_week, normalized.duration_weeks);
+          normalized.next_day_index = Math.min(prev.next_day_index, normalized.days.length - 1);
+          normalized.completed_sessions = prev.completed_sessions || 0;
+          normalized.created_at = prev.created_at;
+          state.programs[idx] = normalized;
+        }
+        showToast(`Saved "${normalized.name}"!`);
+      } else {
+        state.programs.push(normalized);
+        showToast(`Created "${normalized.name}"!`);
+      }
+
+      saveState(state);
+      builderDraft = null;
+      currentTab = 'programs';
+      render();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
   });
 }
 
@@ -931,6 +1339,7 @@ function closeImportModal() {
   importModal.classList.add('hidden');
 }
 
+document.getElementById('btn-open-builder').addEventListener('click', () => openBuilder(null));
 document.getElementById('btn-open-import').addEventListener('click', openImportModal);
 document.getElementById('btn-close-import').addEventListener('click', closeImportModal);
 document.getElementById('btn-cancel-import').addEventListener('click', closeImportModal);
@@ -1001,6 +1410,7 @@ navBtns.forEach((btn) => {
       persistActiveSessionIfStarted();
       activeSession = null;
     }
+    builderDraft = null;
     currentTab = btn.dataset.tab;
     render();
   });
