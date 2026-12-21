@@ -2,7 +2,7 @@ import { parseYAML, programToYAML } from './yaml.js';
 import {
   validateAndNormalizeProgram,
   buildSessionPlan,
-  computeNextWorkingWeight,
+  computeNextTargets,
   isDeloadWeek,
   formatDeltaSpec,
   parseDeltaSpec,
@@ -532,7 +532,21 @@ function openBuilder(existingProgram = null) {
 }
 
 function deltaObjToConfig(obj) {
-  return obj.type === 'percent' ? `${obj.value}%` : Number(obj.value);
+  if (obj.type === 'percent') return `${obj.value}%`;
+  if (obj.type === 'reps') return `${Math.max(1, Math.round(obj.value))} ${Math.round(obj.value) === 1 ? 'rep' : 'reps'}`;
+  return Number(obj.value);
+}
+
+function deltaUnitLabel(type) {
+  if (type === 'percent') return '%';
+  if (type === 'reps') return 'reps';
+  return 'lbs';
+}
+
+function nextDeltaUnit(type) {
+  if (type === 'static') return 'percent';
+  if (type === 'percent') return 'reps';
+  return 'static';
 }
 
 function renderBuilder() {
@@ -600,7 +614,7 @@ function renderBuilder() {
                          data-b="ex-delta-val" data-d="${dIdx}" data-e="${eIdx}" data-f="progression" />
                   <button class="delta-unit-btn" type="button"
                           data-b="ex-delta-unit" data-d="${dIdx}" data-e="${eIdx}" data-f="progression">
-                    ${ex.progression.type === 'percent' ? '%' : 'lbs'}
+                    ${deltaUnitLabel(ex.progression.type)}
                   </button>
                 </div>
               </div>
@@ -611,7 +625,7 @@ function renderBuilder() {
                          data-b="ex-delta-val" data-d="${dIdx}" data-e="${eIdx}" data-f="failure_reset" />
                   <button class="delta-unit-btn" type="button"
                           data-b="ex-delta-unit" data-d="${dIdx}" data-e="${eIdx}" data-f="failure_reset">
-                    ${ex.failure_reset.type === 'percent' ? '%' : 'lbs'}
+                    ${deltaUnitLabel(ex.failure_reset.type)}
                   </button>
                 </div>
               </div>
@@ -818,7 +832,10 @@ function renderBuilder() {
     btn.addEventListener('click', () => {
       const obj =
         builderDraft.days[Number(btn.dataset.d)].exercises[Number(btn.dataset.e)][btn.dataset.f];
-      obj.type = obj.type === 'percent' ? 'static' : 'percent';
+      obj.type = nextDeltaUnit(obj.type);
+      if (obj.type === 'reps') {
+        obj.value = Math.max(1, Math.round(obj.value) || 1);
+      }
       renderBuilder();
     });
   });
@@ -953,6 +970,11 @@ function renderActiveWorkout() {
         })
         .join('');
 
+      const progSpec = parseDeltaSpec(ex.progression);
+      const resetSpec = parseDeltaSpec(ex.failure_reset);
+      const progSign = ex.assisted && progSpec.type !== 'reps' ? '-' : '+';
+      const resetSign = ex.assisted && resetSpec.type !== 'reps' ? '+' : '-';
+
       return `
         <section class="card exercise-card">
           <div class="exercise-head">
@@ -960,7 +982,7 @@ function renderActiveWorkout() {
               <h3 class="exercise-name">${escapeHtml(ex.name)}${ex.assisted ? ' <span class="badge">Assisted</span>' : ''}${statusPill}</h3>
               <p class="exercise-sub">
                 ${ex.targetSets} × ${ex.reps} • Rest ${ex.rest_seconds}s •
-                ${ex.assisted ? `-${formatDeltaSpec(ex.progression)} / +${formatDeltaSpec(ex.failure_reset)}` : `+${formatDeltaSpec(ex.progression)} / -${formatDeltaSpec(ex.failure_reset)}`}
+                ${progSign}${formatDeltaSpec(ex.progression)} / ${resetSign}${formatDeltaSpec(ex.failure_reset)}
               </p>
             </div>
             <div class="exercise-head-right">
@@ -1074,9 +1096,12 @@ function finishActiveWorkout() {
       const allPassed = !anyFailed && logged.length === ex.loggedSets.length;
 
       if (allPassed || anyFailed) {
-        const nextW = computeNextWorkingWeight(day.exercises[idx].current_weight, allPassed, day.exercises[idx], prog);
-        updates.push(`${ex.name}: ${day.exercises[idx].current_weight} → ${nextW} lbs`);
-        day.exercises[idx].current_weight = nextW;
+        const { nextWeight, nextReps } = computeNextTargets(day.exercises[idx], allPassed, prog);
+        if (nextWeight !== day.exercises[idx].current_weight || nextReps !== day.exercises[idx].reps) {
+          updates.push(ex.name);
+        }
+        day.exercises[idx].current_weight = nextWeight;
+        day.exercises[idx].reps = nextReps;
       }
     });
   }
@@ -1110,8 +1135,8 @@ function finishActiveWorkout() {
   saveState(state);
   stopRestTimer();
   activeSession = null;
-  const weightWord = updates.length === 1 ? 'weight' : 'weights';
-  showToast(s.isDeload ? 'Deload session logged!' : `Workout saved! ${updates.length} ${weightWord} updated.`);
+  const updateWord = updates.length === 1 ? 'exercise' : 'exercises';
+  showToast(s.isDeload ? 'Deload session logged!' : `Workout saved! ${updates.length} ${updateWord} updated.`);
   render();
 }
 

@@ -11,10 +11,14 @@ export function roundToIncrement(weight, increment = 2.5) {
 /**
  * Parses a progression or failure_reset value:
  *   "2.5%" -> { type: 'percent', value: 2.5 }
+ *   "2 reps" or "1 rep" -> { type: 'reps', value: 2 }
  *   5 or "5" or "5 lbs" -> { type: 'static', value: 5 }
  */
 export function parseDeltaSpec(spec, fallback = { type: 'static', value: 5 }) {
   if (spec === null || spec === undefined || spec === '') return fallback;
+  if (typeof spec === 'object' && spec.type && typeof spec.value === 'number') {
+    return { type: spec.type, value: Math.abs(spec.value) };
+  }
   if (typeof spec === 'number' && !Number.isNaN(spec)) {
     return { type: 'static', value: Math.abs(spec) };
   }
@@ -22,6 +26,10 @@ export function parseDeltaSpec(spec, fallback = { type: 'static', value: 5 }) {
   if (s.endsWith('%')) {
     const num = parseFloat(s.slice(0, -1));
     if (!Number.isNaN(num)) return { type: 'percent', value: Math.abs(num) };
+  }
+  if (/reps?$/i.test(s)) {
+    const num = parseFloat(s.replace(/reps?$/i, '').trim());
+    if (!Number.isNaN(num)) return { type: 'reps', value: Math.max(1, Math.round(Math.abs(num))) };
   }
   const num = parseFloat(s.replace(/lbs?$/i, '').trim());
   if (!Number.isNaN(num)) {
@@ -32,7 +40,9 @@ export function parseDeltaSpec(spec, fallback = { type: 'static', value: 5 }) {
 
 export function formatDeltaSpec(spec) {
   const parsed = parseDeltaSpec(spec);
-  return parsed.type === 'percent' ? `${parsed.value}%` : `${parsed.value} lbs`;
+  if (parsed.type === 'percent') return `${parsed.value}%`;
+  if (parsed.type === 'reps') return `${parsed.value} ${parsed.value === 1 ? 'rep' : 'reps'}`;
+  return `${parsed.value} lbs`;
 }
 
 export function isDeloadWeek(weekNumber, deloadConfig) {
@@ -71,6 +81,28 @@ export function computeNextWorkingWeight(currentWeight, allPassed, exercise, pro
   }
 
   return next;
+}
+
+export function computeNextTargets(exercise, allPassed, program) {
+  const spec = allPassed
+    ? parseDeltaSpec(exercise.progression ?? program.defaults.progression, { type: 'static', value: 5 })
+    : parseDeltaSpec(exercise.failure_reset ?? program.defaults.failure_reset, { type: 'percent', value: 10 });
+
+  if (spec.type === 'reps') {
+    const delta = Math.max(0, Math.round(spec.value));
+    const nextReps = allPassed
+      ? exercise.reps + delta
+      : Math.max(1, exercise.reps - delta);
+    return {
+      nextWeight: exercise.current_weight,
+      nextReps
+    };
+  }
+
+  return {
+    nextWeight: computeNextWorkingWeight(exercise.current_weight, allPassed, exercise, program),
+    nextReps: exercise.reps
+  };
 }
 
 export function validateAndNormalizeProgram(raw) {
