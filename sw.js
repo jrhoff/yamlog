@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yamlog-v2';
+const CACHE_NAME = 'yamlog-v3';
 const ASSETS = [
   './',
   './index.html',

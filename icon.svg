@@ -1,8 +1,54 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0f172a"/>
-  <rect x="76" y="176" width="44" height="160" rx="14" fill="#10b981"/>
-  <rect x="132" y="136" width="48" height="240" rx="16" fill="#34d399"/>
-  <rect x="180" y="232" width="152" height="48" rx="12" fill="#e2e8f0"/>
-  <rect x="332" y="136" width="48" height="240" rx="16" fill="#34d399"/>
-  <rect x="392" y="176" width="44" height="160" rx="14" fill="#10b981"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" shape-rendering="crispEdges">
+  <!-- Background -->
+  <rect width="24" height="24" rx="5" fill="#0f172a"/>
+
+  <!-- Barbell Plates (Left) -->
+  <rect x="2" y="4" width="1" height="5" fill="#10b981"/>
+  <rect x="3" y="3" width="2" height="7" fill="#34d399"/>
+
+  <!-- Barbell Plates (Right) -->
+  <rect x="19" y="3" width="2" height="7" fill="#34d399"/>
+  <rect x="21" y="4" width="1" height="5" fill="#10b981"/>
+
+  <!-- Barbell Bar -->
+  <rect x="5" y="6" width="14" height="1" fill="#f1f5f9"/>
+
+  <!-- Robot Hands Gripping Bar -->
+  <rect x="7" y="5" width="2" height="2" fill="#f59e0b"/>
+  <rect x="15" y="5" width="2" height="2" fill="#f59e0b"/>
+
+  <!-- Robot Arms (Pressing Up) -->
+  <rect x="7" y="7" width="2" height="6" fill="#94a3b8"/>
+  <rect x="15" y="7" width="2" height="6" fill="#94a3b8"/>
+  <rect x="7" y="12" width="2" height="2" fill="#cbd5e1"/>
+  <rect x="15" y="12" width="2" height="2" fill="#cbd5e1"/>
+
+  <!-- Robot Antenna -->
+  <rect x="11" y="8" width="2" height="1" fill="#f59e0b"/>
+
+  <!-- Robot Head -->
+  <rect x="9" y="9" width="6" height="4" fill="#cbd5e1"/>
+  <!-- Visor / Eyes -->
+  <rect x="10" y="10" width="4" height="2" fill="#0f172a"/>
+  <rect x="10" y="10" width="1" height="1" fill="#34d399"/>
+  <rect x="13" y="10" width="1" height="1" fill="#34d399"/>
+
+  <!-- Robot Torso on Bench -->
+  <rect x="8" y="13" width="8" height="4" fill="#94a3b8"/>
+  <!-- Power Core -->
+  <rect x="11" y="14" width="2" height="2" fill="#10b981"/>
+
+  <!-- Weight Bench Pad -->
+  <rect x="6" y="17" width="12" height="2" fill="#334155"/>
+  <rect x="6" y="17" width="12" height="1" fill="#475569"/>
+
+  <!-- Bench Legs -->
+  <rect x="8" y="19" width="2" height="3" fill="#475569"/>
+  <rect x="14" y="19" width="2" height="3" fill="#475569"/>
+
+  <!-- Robot Legs / Feet Planted -->
+  <rect x="5" y="18" width="2" height="4" fill="#94a3b8"/>
+  <rect x="17" y="18" width="2" height="4" fill="#94a3b8"/>
+  <rect x="4" y="21" width="3" height="1" fill="#cbd5e1"/>
+  <rect x="17" y="21" width="3" height="1" fill="#cbd5e1"/>
 </svg>
