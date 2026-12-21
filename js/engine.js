@@ -11,10 +11,14 @@ export function roundToIncrement(weight, increment = 2.5) {
 /**
  * Parses a progression or failure_reset value:
  *   "2.5%" -> { type: 'percent', value: 2.5 }
+ *   "2 reps" or "1 rep" -> { type: 'reps', value: 2 }
  *   5 or "5" or "5 lbs" -> { type: 'static', value: 5 }
  */
 export function parseDeltaSpec(spec, fallback = { type: 'static', value: 5 }) {
   if (spec === null || spec === undefined || spec === '') return fallback;
+  if (typeof spec === 'object' && spec.type && typeof spec.value === 'number') {
+    return { type: spec.type, value: Math.abs(spec.value) };
+  }
   if (typeof spec === 'number' && !Number.isNaN(spec)) {
     return { type: 'static', value: Math.abs(spec) };
   }
@@ -22,6 +26,10 @@ export function parseDeltaSpec(spec, fallback = { type: 'static', value: 5 }) {
   if (s.endsWith('%')) {
     const num = parseFloat(s.slice(0, -1));
     if (!Number.isNaN(num)) return { type: 'percent', value: Math.abs(num) };
+  }
+  if (/reps?$/i.test(s)) {
+    const num = parseFloat(s.replace(/reps?$/i, '').trim());
+    if (!Number.isNaN(num)) return { type: 'reps', value: Math.max(1, Math.round(Math.abs(num))) };
   }
   const num = parseFloat(s.replace(/lbs?$/i, '').trim());
   if (!Number.isNaN(num)) {
@@ -32,7 +40,9 @@ export function parseDeltaSpec(spec, fallback = { type: 'static', value: 5 }) {
 
 export function formatDeltaSpec(spec) {
   const parsed = parseDeltaSpec(spec);
-  return parsed.type === 'percent' ? `${parsed.value}%` : `${parsed.value} lbs`;
+  if (parsed.type === 'percent') return `${parsed.value}%`;
+  if (parsed.type === 'reps') return `${parsed.value} ${parsed.value === 1 ? 'rep' : 'reps'}`;
+  return `${parsed.value} lbs`;
 }
 
 export function isDeloadWeek(weekNumber, deloadConfig) {
@@ -43,30 +53,56 @@ export function isDeloadWeek(weekNumber, deloadConfig) {
 
 export function computeNextWorkingWeight(currentWeight, allPassed, exercise, program) {
   const inc = program.rounding_lbs || 2.5;
+  const assisted = Boolean(exercise.assisted);
   const spec = allPassed
     ? parseDeltaSpec(exercise.progression ?? program.defaults.progression, { type: 'static', value: 5 })
     : parseDeltaSpec(exercise.failure_reset ?? program.defaults.failure_reset, { type: 'percent', value: 10 });
 
+  // For normal exercises: pass increases weight, fail decreases weight.
+  // For assisted exercises: pass decreases assistance weight, fail increases assistance weight.
+  const shouldIncrease = assisted ? !allPassed : allPassed;
+
   let rawNext;
   if (spec.type === 'percent') {
     const delta = currentWeight * (spec.value / 100);
-    rawNext = allPassed ? currentWeight + delta : currentWeight - delta;
+    rawNext = shouldIncrease ? currentWeight + delta : currentWeight - delta;
   } else {
-    rawNext = allPassed ? currentWeight + spec.value : currentWeight - spec.value;
+    rawNext = shouldIncrease ? currentWeight + spec.value : currentWeight - spec.value;
   }
 
   let next = roundToIncrement(rawNext, inc);
 
-  // If a small percentage increase rounded back to the same weight, bump by 1 increment
-  if (allPassed && spec.value > 0 && next <= currentWeight) {
+  // If a small percentage change rounded back to the same weight, move by 1 increment
+  if (shouldIncrease && spec.value > 0 && next <= currentWeight) {
     next = roundToIncrement(currentWeight + inc, inc);
   }
-  // If a small percentage decrease rounded back to the same weight, drop by 1 increment
-  if (!allPassed && spec.value > 0 && next >= currentWeight && currentWeight > 0) {
+  if (!shouldIncrease && spec.value > 0 && next >= currentWeight && currentWeight > 0) {
     next = roundToIncrement(Math.max(0, currentWeight - inc), inc);
   }
 
   return next;
+}
+
+export function computeNextTargets(exercise, allPassed, program) {
+  const spec = allPassed
+    ? parseDeltaSpec(exercise.progression ?? program.defaults.progression, { type: 'static', value: 5 })
+    : parseDeltaSpec(exercise.failure_reset ?? program.defaults.failure_reset, { type: 'percent', value: 10 });
+
+  if (spec.type === 'reps') {
+    const delta = Math.max(0, Math.round(spec.value));
+    const nextReps = allPassed
+      ? exercise.reps + delta
+      : Math.max(1, exercise.reps - delta);
+    return {
+      nextWeight: exercise.current_weight,
+      nextReps
+    };
+  }
+
+  return {
+    nextWeight: computeNextWorkingWeight(exercise.current_weight, allPassed, exercise, program),
+    nextReps: exercise.reps
+  };
 }
 
 export function validateAndNormalizeProgram(raw) {
@@ -111,6 +147,7 @@ export function validateAndNormalizeProgram(raw) {
           reps: Math.max(1, Number(ex.reps ?? 5)),
           starting_weight: startWeight,
           current_weight: startWeight,
+          assisted: Boolean(ex.assisted),
           progression: ex.progression ?? defaults.progression,
           failure_reset: ex.failure_reset ?? defaults.failure_reset,
           rest_seconds: Number(ex.rest_seconds ?? defaults.rest_seconds)
@@ -152,9 +189,12 @@ export function buildSessionPlan(program, dayIndex) {
     deloadPercent: program.deload?.weight_percent ?? 60,
     roundingLbs: program.rounding_lbs,
     exercises: day.exercises.map((ex) => {
-      const targetWeight = deload
-        ? roundToIncrement(ex.current_weight * weightPct, program.rounding_lbs)
-        : ex.current_weight;
+      let targetWeight = ex.current_weight;
+      if (deload) {
+        targetWeight = ex.assisted
+          ? roundToIncrement(ex.current_weight * (2 - weightPct), program.rounding_lbs)
+          : roundToIncrement(ex.current_weight * weightPct, program.rounding_lbs);
+      }
       const targetSets = deload
         ? Math.max(1, Math.ceil(ex.sets * setsMult))
         : ex.sets;
@@ -195,6 +235,7 @@ export function exportTidyCSV(sessions) {
     'is_deload',
     'day_name',
     'exercise_name',
+    'is_assisted',
     'set_number',
     'working_weight_lbs',
     'target_weight_lbs',
@@ -218,6 +259,7 @@ export function exportTidyCSV(sessions) {
           s.isDeload ? 'true' : 'false',
           s.dayName,
           ex.name,
+          ex.assisted ? 'true' : 'false',
           set.setNumber,
           ex.workingWeight,
           set.targetWeight,

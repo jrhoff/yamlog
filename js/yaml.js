@@ -158,3 +158,65 @@ export function parseYAML(input) {
 
   return parseBlock(lines[0].indent);
 }
+
+function yamlStr(val) {
+  const s = String(val ?? '');
+  return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+function yamlDelta(val) {
+  if (typeof val === 'number') return String(val);
+  const s = String(val ?? '').trim();
+  if (/^-?\d+(\.\d+)?$/.test(s)) return s;
+  return yamlStr(s);
+}
+
+/**
+ * Serializes a normalized YamLog program object back to clean, readable YAML.
+ */
+export function programToYAML(prog) {
+  const lines = [
+    `# YamLog Workout Program Config (YAML)`,
+    `name: ${yamlStr(prog.name)}`,
+    `units: "lbs"`,
+    `duration_weeks: ${Number(prog.duration_weeks) || 12}`,
+    `rounding_lbs: ${Number(prog.rounding_lbs) || 2.5}`,
+    ``,
+    `defaults:`,
+    `  progression: ${yamlDelta(prog.defaults?.progression ?? '2.5%')}`,
+    `  failure_reset: ${yamlDelta(prog.defaults?.failure_reset ?? '10%')}`,
+    `  rest_seconds: ${Number(prog.defaults?.rest_seconds ?? 120)}`,
+    ``,
+    `deload:`,
+    `  every_weeks: ${Number(prog.deload?.every_weeks ?? 4)}`,
+    `  weight_percent: ${Number(prog.deload?.weight_percent ?? 60)}`,
+    `  sets_multiplier: ${Number(prog.deload?.sets_multiplier ?? 0.67)}`,
+    ``,
+    `days:`
+  ];
+
+  for (const day of prog.days || []) {
+    lines.push(`  - name: ${yamlStr(day.name)}`);
+    lines.push(`    exercises:`);
+    for (const ex of day.exercises || []) {
+      lines.push(`      - name: ${yamlStr(ex.name)}`);
+      lines.push(`        sets: ${Number(ex.sets) || 3}`);
+      lines.push(`        reps: ${Number(ex.reps) || 5}`);
+      lines.push(`        starting_weight: ${Number(ex.current_weight ?? ex.starting_weight ?? 45)}`);
+      if (ex.assisted) {
+        lines.push(`        assisted: true`);
+      }
+      if (ex.progression !== undefined && ex.progression !== prog.defaults?.progression) {
+        lines.push(`        progression: ${yamlDelta(ex.progression)}`);
+      }
+      if (ex.failure_reset !== undefined && ex.failure_reset !== prog.defaults?.failure_reset) {
+        lines.push(`        failure_reset: ${yamlDelta(ex.failure_reset)}`);
+      }
+      if (ex.rest_seconds !== undefined && Number(ex.rest_seconds) !== Number(prog.defaults?.rest_seconds)) {
+        lines.push(`        rest_seconds: ${Number(ex.rest_seconds)}`);
+      }
+    }
+  }
+
+  return lines.join('\n') + '\n';
+}
